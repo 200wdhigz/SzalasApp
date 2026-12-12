@@ -13,7 +13,7 @@
 
   <div class="row g-3">
     <div class="col-12 col-lg-8">
-      <div class="ratio ratio-16x9 border rounded d-flex align-items-center justify-content-center bg-light" id="videoBox">
+      <div class="ratio ratio-16x9 border rounded d-flex align-items-center justify-content-center bg-body-tertiary" id="videoBox">
         <div id="readerList" style="width:100%;"></div>
         <div id="fallback" class="text-center p-3" style="display:none;">
           <p>Brak dostępu do kamery lub błąd inicjalizacji. Użyj ręcznego dodawania poniżej.</p>
@@ -88,9 +88,10 @@
       });
       const data = await resp.json();
       if (data && data.ok) {
-        KNOWN.add(id);
+        const canonicalId = data.last || id;
+        KNOWN.add(canonicalId);
         elCount.textContent = data.count ?? KNOWN.size;
-        elLast.textContent = id;
+        elLast.textContent = canonicalId;
         elStatus.textContent = 'Dodano.';
         beep();
       } else {
@@ -125,6 +126,11 @@
     try {
       if (raw.startsWith('http://') || raw.startsWith('https://')) {
         const u = new URL(raw);
+        const allowedHosts = new Set([
+          '200wdhigz.github.io',
+          {% for h in QR_ALLOWED_HOSTS %}'{{ h }}',{% endfor %}
+        ]);
+        if (!allowedHosts.has((u.hostname || '').toLowerCase())) return '';
         const parts = u.pathname.split('/').filter(Boolean);
         const ix = parts.indexOf('sprzet');
         if (ix !== -1 && parts[ix+1]) return parts[ix+1];

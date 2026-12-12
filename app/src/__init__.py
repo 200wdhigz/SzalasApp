@@ -109,6 +109,8 @@ def create_app():
                     qr_allowed_hosts.append(parsed.hostname.lower())
         except Exception:
             qr_allowed_hosts = []
+        if '200wdhigz.github.io' not in qr_allowed_hosts:
+            qr_allowed_hosts.append('200wdhigz.github.io')
 
         return dict(
             is_debug=app.debug,

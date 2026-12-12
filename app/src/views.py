@@ -11,6 +11,7 @@ import qrcode
 from io import BytesIO
 import html
 from PIL import Image
+from urllib.parse import urlparse, parse_qs
 
 from . import get_firestore_client
 from .auth import login_required, admin_required, quartermaster_required, full_login_required, pin_restricted_required
@@ -21,15 +22,57 @@ from .db_firestore import (
     COLLECTION_SPRZET, COLLECTION_USTERKI, COLLECTION_WYPOZYCZENIA, add_item, set_item,
     add_log, get_all_logs, update_item, delete_item, CATEGORIES, MAGAZYNY_NAMES,
     add_loan, get_active_loans, get_loans_for_item, mark_loan_returned, _warsaw_now,
+    LoanAlreadyActive, LoanItemUnavailable,
+    begin_sprzet_id_rename, complete_sprzet_id_rename, SprzetRenameError,
+    SprzetRenameInProgress, SprzetRenameTooManyActiveLoans,
     get_all_items, get_item, get_items_by_parent, get_list_setting,
     get_list, get_lists_for_user, create_list, update_list, delete_list,
     add_items_to_list, remove_items_from_list, add_members_to_list, remove_members_from_list,
-    get_config
+    get_config, COLLECTION_QR_ASSIGNMENTS, is_predefined_qr_code,
+    assign_qr_code, unassign_qr_code, get_qr_assignment,
+    get_sprzet_qr_assignments, resolve_qr_code, QrAssignmentError
 )
 from .exports import export_to_csv, export_to_xlsx, export_to_docx, export_to_pdf, export_qr_codes_pdf
 from .id_utils import generate_unique_magazyn_id
 
 views_bp = Blueprint('views', __name__, url_prefix='/')
+
+
+def parse_qr_sticker_code(raw):
+    value = str(raw or '').strip()
+    if not value:
+        raise ValueError('Nie podano kodu naklejki.')
+
+    code = None
+    if value.startswith('http://') or value.startswith('https://'):
+        parsed = urlparse(value)
+        if parsed.scheme != 'https':
+            raise ValueError('Kod naklejki musi używać adresu https.')
+        if parsed.hostname and parsed.hostname.lower() != '200wdhigz.github.io':
+            raise ValueError('Kod pochodzi z niedozwolonej domeny.')
+        if parsed.fragment:
+            raise ValueError('Adres naklejki nie może zawierać fragmentu.')
+        if parsed.query not in ('', 'dev'):
+            raise ValueError('Adres naklejki zawiera niedozwolone parametry.')
+        match = re.fullmatch(r'/sprzet/(R[A-Z0-9]{13})', parsed.path)
+        if not match:
+            raise ValueError('Niepoprawna ścieżka naklejki QR.')
+        code = match.group(1)
+    elif value.startswith('/') or value.startswith('sprzet/'):
+        relative = '/' + value.lstrip('/')
+        if relative.startswith('/sprzet/'):
+            candidate = relative[len('/sprzet/'):]
+            if '?' in candidate:
+                candidate, query = candidate.split('?', 1)
+                if query != 'dev':
+                    raise ValueError('Adres naklejki zawiera niedozwolone parametry.')
+            code = candidate
+    else:
+        code = value
+
+    if not re.fullmatch(r'R[A-Z0-9]{13}', code or ''):
+        raise ValueError('Kod naklejki musi mieć format R i dokładnie 13 znaków A-Z lub 0-9.')
+    return code
 
 # Maksymalna liczba błędów pokazywanych użytkownikowi w bulk edit
 MAX_DISPLAYED_ERRORS = 5
@@ -184,6 +227,60 @@ def build_user_map(users):
         else:
             user_map[user['id']] = user.get('email', user['id'])
     return user_map
+
+
+def _build_repeated_value_suggestions(items, field: str, category: str, limit: int = 30) -> list[str]:
+    groups = {}
+    for index, item in enumerate(items):
+        if not isinstance(item, dict) or item.get('category') != category:
+            continue
+        value = item.get(field)
+        if not isinstance(value, str):
+            continue
+        display_value = value.strip()
+        if not display_value:
+            continue
+
+        normalized_value = display_value.casefold()
+        group = groups.setdefault(normalized_value, {
+            'count': 0,
+            'first_seen': index,
+            'variants': {},
+        })
+        group['count'] += 1
+        variant = group['variants'].setdefault(display_value, {
+            'count': 0,
+            'first_seen': index,
+        })
+        variant['count'] += 1
+
+    repeated_groups = [group for group in groups.values() if group['count'] > 1]
+    repeated_groups.sort(key=lambda group: (-group['count'], group['first_seen']))
+    suggestions = []
+    for group in repeated_groups[:max(0, limit)]:
+        variant = min(group['variants'].items(), key=lambda entry: (-entry[1]['count'], entry[1]['first_seen']))
+        suggestions.append(variant[0])
+    return suggestions
+
+
+def _build_equipment_form_suggestions(items) -> dict[str, list[str]]:
+    fields = {
+        'nazwa_magazyn': ('nazwa', CATEGORIES['MAGAZYN']),
+        'nazwa_polka': ('nazwa', CATEGORIES['POLKA']),
+        'nazwa_przedmiot': ('nazwa', CATEGORIES['PRZEDMIOT']),
+        'typ_namiot': ('typ', CATEGORIES['NAMIOT']),
+        'stan_ogolny': ('stan_ogolny', CATEGORIES['NAMIOT']),
+        'przeznaczenie': ('przeznaczenie', CATEGORIES['NAMIOT']),
+        'kolor_dachu': ('kolor_dachu', CATEGORIES['NAMIOT']),
+        'kolor_bokow': ('kolor_bokow', CATEGORIES['NAMIOT']),
+        'znak_szczegolny': ('znak_szczegolny', CATEGORIES['NAMIOT']),
+        'do_czego_zelastwo': ('do_czego', CATEGORIES['ZELASTWO']),
+        'typ_materaca': ('typ_materaca', CATEGORIES['MATERACE']),
+    }
+    return {
+        suggestion_key: _build_repeated_value_suggestions(items, field, category)
+        for suggestion_key, (field, category) in fields.items()
+    }
 
 
 def _build_qty_suggestions(category_value: str, limit: int = 12) -> list[str]:
@@ -574,6 +671,26 @@ def sprzet_list():
 #                       WIDOKI SPRZĘTU I ZDJĘĆ
 # =======================================================================
 
+def _validate_tent_values(data):
+    if (data.get('category') or '').strip() != CATEGORIES['NAMIOT']:
+        return None
+
+    tent_type = (data.get('typ') or '').strip()
+    data['typ'] = tent_type
+    stakes = (data.get('zapalki') or '').strip()
+    normalized_type = tent_type.casefold()
+
+    if normalized_type in {'mała dycha', 'duża dycha'} and stakes not in {'5', '6'}:
+        return 'Dla namiotu Mała/Duża dycha wybierz liczbę zapałek: 5 lub 6.'
+    if normalized_type == 'ns' and stakes not in {'3', '4'}:
+        return 'Dla namiotu NS podaj liczbę przęseł: 3 lub 4.'
+
+    if stakes:
+        data['zapalki'] = stakes
+    else:
+        data.pop('zapalki', None)
+    return None
+
 @views_bp.route('/sprzet/add', methods=['GET', 'POST'])
 @quartermaster_required
 def sprzet_add():
@@ -586,7 +703,13 @@ def sprzet_add():
         # Automatyczne generowanie ID dla wybranych kategorii
         if category in [CATEGORIES['ZELASTWO'], CATEGORIES['KANADYJKI'], CATEGORIES['MATERACE'], CATEGORIES['PRZEDMIOT']]:
             db = get_firestore_client()
-            sprzet_id = db.collection(COLLECTION_SPRZET).document().id.upper()
+            for _ in range(20):
+                candidate = db.collection(COLLECTION_SPRZET).document().id.upper()
+                if not is_predefined_qr_code(candidate) and not get_sprzet_item(candidate):
+                    sprzet_id = candidate
+                    break
+            else:
+                sprzet_id = ''
         elif category == CATEGORIES['MAGAZYN']:
             # Human-readable ID based on warehouse name, e.g. MAG_WARSZAWA / MAG_WARSZAWA_2
             magazyn_name = (request.form.get('nazwa') or request.form.get('lokalizacja') or '').strip()
@@ -601,12 +724,21 @@ def sprzet_add():
             flash('Błąd: Nie wygenerowano lub nie podano ID.', 'danger')
             return redirect(url_for('views.sprzet_add') + (f'?return={return_query}' if return_query else ''))
 
+        if is_predefined_qr_code(sprzet_id):
+            flash(f'ID {sprzet_id} jest zarezerwowane dla formatu naklejki QR.', 'danger')
+            return redirect(url_for('views.sprzet_add') + (f'?return={return_query}' if return_query else ''))
+
         if get_sprzet_item(sprzet_id):
             flash(f'Sprzęt o ID {sprzet_id} już istnieje!', 'danger')
         else:
             data = {k: v for k, v in request.form.items() if k != 'id'}
             if 'oficjalna_ewidencja' not in data:
                 data['oficjalna_ewidencja'] = 'Nie'
+
+            tent_error = _validate_tent_values(data)
+            if tent_error:
+                flash(tent_error, 'danger')
+                return redirect(url_for('views.sprzet_add') + (f'?return={return_query}' if return_query else ''))
 
             # Właściciel: wymagany dla określonych kategorii
             owner_required_cats = {CATEGORIES['NAMIOT'], CATEGORIES['PRZEDMIOT'], CATEGORIES['ZELASTWO'], CATEGORIES['KANADYJKI'], CATEGORIES['MATERACE']}
@@ -646,7 +778,11 @@ def sprzet_add():
             if urls:
                 data['zdjecia'] = urls
 
-            set_item(COLLECTION_SPRZET, sprzet_id, data)
+            try:
+                set_item(COLLECTION_SPRZET, sprzet_id, data)
+            except SprzetRenameInProgress as e:
+                flash(str(e), 'danger')
+                return redirect(url_for('views.sprzet_add') + (f'?return={return_query}' if return_query else ''))
             add_log(session.get('user_id'), 'add', 'sprzet', sprzet_id, after=data)
             # Ogólny warunek: liczba logów (log_count)
             try:
@@ -667,7 +803,9 @@ def sprzet_add():
             return redirect(url_for('views.sprzet_list'))
 
     # Filtrujemy potencjalnych rodziców: tylko Magazyny i Półki/Skrzynie
-    potential_parents = [s for s in get_all_sprzet() if s.get('category') in [CATEGORIES['MAGAZYN'], CATEGORIES['POLKA']]]
+    all_sprzet = get_all_sprzet()
+    potential_parents = [s for s in all_sprzet if s.get('category') in [CATEGORIES['MAGAZYN'], CATEGORIES['POLKA']]]
+    value_suggestions = _build_equipment_form_suggestions(all_sprzet)
 
     # Prefill parent_id z querystring (ułatwia dodawanie elementów w konkretnym magazynie/półce)
     prefill_parent_id = (request.args.get('parent_id') or '').strip().upper() or None
@@ -700,6 +838,7 @@ def sprzet_add():
                            categories=CATEGORIES,
                            magazyny_names=get_list_setting('magazyny_names'),
                            all_items=potential_parents,
+                           value_suggestions=value_suggestions,
                            qty_suggestions_zelastwo=_build_qty_suggestions(CATEGORIES['ZELASTWO']),
                            qty_suggestions_kanadyjki=_build_qty_suggestions(CATEGORIES['KANADYJKI']),
                            qty_suggestions_materace=_build_qty_suggestions(CATEGORIES['MATERACE']),
@@ -895,7 +1034,13 @@ def sprzet_edit(sprzet_id):
     return_query = (request.args.get('return') or request.form.get('return') or '').strip()
 
     if request.method == 'POST':
-        data = {k: v for k, v in request.form.items() if k != 'id'}
+        technical_fields = {'id', 'kolejnosc_zdjec', 'kolejnosc_zdjec_present', 'usun_zdjecia'}
+        data = {k: v for k, v in request.form.items() if k not in technical_fields}
+
+        tent_error = _validate_tent_values(data)
+        if tent_error:
+            flash(tent_error, 'danger')
+            return redirect(url_for('views.sprzet_edit', sprzet_id=sprzet_id) + (f'?return={return_query}' if return_query else ''))
 
         # Właściciel: wymagany dla określonych kategorii (bez dziedziczenia)
         owner_required_cats = {CATEGORIES['NAMIOT'], CATEGORIES['PRZEDMIOT'], CATEGORIES['ZELASTWO'], CATEGORIES['KANADYJKI'], CATEGORIES['MATERACE']}
@@ -926,34 +1071,60 @@ def sprzet_edit(sprzet_id):
 
         _normalize_qty_fields(data, sprzet.get('category'))
 
-        # Obsługa nowych zdjęć
+        from .gcs_utils import extract_blob_name, list_equipment_photos, delete_blob_from_gcs
+        from collections import Counter, defaultdict, deque
+
+        aktualne_zdjecia = sprzet.get('zdjecia')
+        if aktualne_zdjecia is None:
+            aktualne_zdjecia = list_equipment_photos(sprzet_id)
+        aktualne_zdjecia = [url for url in (aktualne_zdjecia or []) if url]
+
+        def photo_identity(photo_url):
+            blob_name = extract_blob_name(photo_url)
+            return ('gcs', blob_name) if blob_name else ('url', photo_url)
+
+        aktualne_identyfikatory = [photo_identity(url) for url in aktualne_zdjecia]
+        if 'kolejnosc_zdjec_present' in request.form:
+            przeslane_zdjecia = request.form.getlist('kolejnosc_zdjec')
+            przeslane_identyfikatory = [photo_identity(url) for url in przeslane_zdjecia]
+            if Counter(przeslane_identyfikatory) != Counter(aktualne_identyfikatory):
+                flash('Lista zdjęć zmieniła się. Odśwież formularz i spróbuj ponownie.', 'warning')
+                return redirect(url_for('views.sprzet_edit', sprzet_id=sprzet_id) + (f'?return={return_query}' if return_query else ''))
+
+            zdjecia_po_kolejnosci = defaultdict(deque)
+            for photo_url, identity in zip(aktualne_zdjecia, aktualne_identyfikatory):
+                zdjecia_po_kolejnosci[identity].append(photo_url)
+            zdjecia_w_kolejnosci = [
+                zdjecia_po_kolejnosci[identity].popleft()
+                for identity in przeslane_identyfikatory
+            ]
+        else:
+            # Starsze formularze nie przesyłały kolejności; zachowaj dotychczasowe ustawienie.
+            zdjecia_w_kolejnosci = aktualne_zdjecia
+
+        usun_zdjecia = request.form.getlist('usun_zdjecia')
+        usun_identyfikatory = [photo_identity(url) for url in usun_zdjecia]
+        if Counter(usun_identyfikatory) - Counter(aktualne_identyfikatory):
+            flash('Lista zdjęć zmieniła się. Odśwież formularz i spróbuj ponownie.', 'warning')
+            return redirect(url_for('views.sprzet_edit', sprzet_id=sprzet_id) + (f'?return={return_query}' if return_query else ''))
+
+        usun_zestaw = set(usun_identyfikatory)
+        blob_names_do_usuniecia = list(dict.fromkeys(
+            identity[1] for identity in usun_identyfikatory if identity[0] == 'gcs'
+        ))
+
+        # Obsługa nowych zdjęć dopiero po zweryfikowaniu aktualnej listy.
         urls, err = process_uploads(request.files.getlist('nowe_zdjecia'), 'sprzet', sprzet_id)
         if err:
             flash(err, 'warning')
 
-        # Obsługa usuwania zdjęć - porównujemy blob_name zamiast pełnych URL
-        from .gcs_utils import extract_blob_name, list_equipment_photos, delete_blob_from_gcs
-        zdjecia_do_usuniecia = request.form.getlist('usun_zdjecia')
-        blob_names_do_usuniecia = []
-        for url in zdjecia_do_usuniecia:
-            bn = extract_blob_name(url)
-            if bn:
-                blob_names_do_usuniecia.append(bn)
-                # Fizycznie usuwamy plik z GCS, aby uniknąć fallbacku i osieroconych plików
-                delete_blob_from_gcs(bn)
+        for blob_name in blob_names_do_usuniecia:
+            # Fizycznie usuwamy plik, aby uniknąć fallbacku i osieroconych obiektów.
+            delete_blob_from_gcs(blob_name)
 
-        # Priorytet dla zdjęć w bazie danych, jeśli brak - sprawdzamy fallback (GCS)
-        aktualne_zdjecia = sprzet.get('zdjecia')
-        if aktualne_zdjecia is None:
-            # Jeśli w bazie nie ma listy, pobierz ją z GCS (tak jak widzi to użytkownik na karcie)
-            # Uwaga: list_equipment_photos zwraca Signed URLs, które extract_blob_name potrafi obsłużyć.
-            aktualne_zdjecia = list_equipment_photos(sprzet_id)
-
-        # Usuwamy z listy te zdjęcia, które użytkownik zaznaczył do usunięcia.
-        # Porównujemy blob_name, aby uniknąć problemów z wygasającymi tokenami w Signed URLs.
         nowa_lista_zdjec = [
-            z for z in aktualne_zdjecia
-            if extract_blob_name(z) not in blob_names_do_usuniecia
+            photo_url for photo_url in zdjecia_w_kolejnosci
+            if photo_identity(photo_url) not in usun_zestaw
         ]
         if urls:
             nowa_lista_zdjec.extend(urls)
@@ -963,7 +1134,11 @@ def sprzet_edit(sprzet_id):
         # Przygotuj dane przed zapisem do loga
         before_data = {k: v for k, v in sprzet.items() if k not in ['id', 'zdjecia_lista_url']}
 
-        update_sprzet(sprzet_id, **data)
+        try:
+            update_sprzet(sprzet_id, **data)
+        except SprzetRenameInProgress as e:
+            flash(str(e), 'danger')
+            return redirect(url_for('views.sprzet_card', sprzet_id=sprzet_id) + (f'?return={return_query}' if return_query else ''))
         add_log(session.get('user_id'), 'edit', 'sprzet', sprzet_id, before=before_data, after=data)
         # Automatyczne osiągnięcia – edycja elementu (z opcjonalnym filtrem kategorii)
         try:
@@ -987,13 +1162,16 @@ def sprzet_edit(sprzet_id):
         sprzet['zdjecia_lista_url'] = list_equipment_photos(sprzet_id)
 
     # Filtrujemy potencjalnych rodziców: tylko Magazyny i Półki/Skrzynie
-    potential_parents = [s for s in get_all_sprzet() if s.get('category') in [CATEGORIES['MAGAZYN'], CATEGORIES['POLKA']]]
+    all_sprzet = get_all_sprzet()
+    potential_parents = [s for s in all_sprzet if s.get('category') in [CATEGORIES['MAGAZYN'], CATEGORIES['POLKA']]]
+    value_suggestions = _build_equipment_form_suggestions(all_sprzet)
 
     return render_template('sprzet_edit.html',
                            sprzet=sprzet,
                            categories=CATEGORIES,
                            magazyny_names=get_list_setting('magazyny_names'),
                            all_items=potential_parents,
+                           value_suggestions=value_suggestions,
                            qty_suggestions_zelastwo=_build_qty_suggestions(CATEGORIES['ZELASTWO']),
                            qty_suggestions_kanadyjki=_build_qty_suggestions(CATEGORIES['KANADYJKI']),
                            qty_suggestions_materace=_build_qty_suggestions(CATEGORIES['MATERACE']),
@@ -1006,7 +1184,11 @@ def sprzet_edit(sprzet_id):
 @views_bp.route('/sprzet/delete/<sprzet_id>', methods=['POST'])
 @quartermaster_required
 def sprzet_delete(sprzet_id):
-    delete_item(COLLECTION_SPRZET, sprzet_id)
+    try:
+        delete_item(COLLECTION_SPRZET, sprzet_id)
+    except SprzetRenameInProgress as e:
+        flash(str(e), 'danger')
+        return redirect(url_for('views.sprzet_card', sprzet_id=sprzet_id))
     add_log(session.get('user_id'), 'delete', 'sprzet', sprzet_id)
     flash(f'Sprzęt {sprzet_id} został usunięty.', 'success')
 
@@ -1015,25 +1197,63 @@ def sprzet_delete(sprzet_id):
         return redirect(url_for('views.sprzet_list') + f'?{return_query}')
     return redirect(url_for('views.sprzet_list'))
 
+@views_bp.route('/sprzet/<sprzet_id>/qr/assign', methods=['POST'])
+@quartermaster_required
+def sprzet_qr_assign(sprzet_id):
+    token = request.form.get('_csrf_token')
+    if not token or token != session.get('_csrf_token'):
+        flash('Błąd weryfikacji CSRF.', 'danger')
+        return redirect(url_for('views.sprzet_card', sprzet_id=sprzet_id))
+    try:
+        code = parse_qr_sticker_code(request.form.get('qr_code'))
+        before_qr_codes = get_sprzet_qr_assignments(sprzet_id)
+        assign_qr_code(code, sprzet_id)
+        after_qr_codes = get_sprzet_qr_assignments(sprzet_id)
+        add_log(session.get('user_id'), 'qr_assign', 'sprzet', sprzet_id,
+                details={'qr_code': code},
+                before={'assigned_qr_codes': before_qr_codes},
+                after={'assigned_qr_codes': after_qr_codes})
+        flash(f'Przypisano naklejkę {code} do sprzętu {sprzet_id}.', 'success')
+    except (QrAssignmentError, ValueError) as e:
+        flash(str(e), 'danger')
+        try:
+            code = parse_qr_sticker_code(request.form.get('qr_code'))
+        except ValueError:
+            code = None
+        assigned_to = get_qr_assignment(code) if code else None
+        if assigned_to:
+            return redirect(url_for('views.sprzet_card', sprzet_id=assigned_to) + '?open_qr_assign=1')
+    return redirect(url_for('views.sprzet_card', sprzet_id=sprzet_id))
+
+
+@views_bp.route('/sprzet/<sprzet_id>/qr/unassign', methods=['POST'])
+@quartermaster_required
+def sprzet_qr_unassign(sprzet_id):
+    token = request.form.get('_csrf_token')
+    if not token or token != session.get('_csrf_token'):
+        flash('Błąd weryfikacji CSRF.', 'danger')
+        return redirect(url_for('views.sprzet_card', sprzet_id=sprzet_id))
+    code = str(request.form.get('qr_code') or '').strip()
+    try:
+        before_qr_codes = get_sprzet_qr_assignments(sprzet_id)
+        unassign_qr_code(code, sprzet_id)
+        after_qr_codes = get_sprzet_qr_assignments(sprzet_id)
+        add_log(session.get('user_id'), 'qr_unassign', 'sprzet', sprzet_id,
+                details={'qr_code': code},
+                before={'assigned_qr_codes': before_qr_codes},
+                after={'assigned_qr_codes': after_qr_codes})
+        flash(f'Odpięto naklejkę {code} od sprzętu {sprzet_id}.', 'success')
+    except QrAssignmentError as e:
+        flash(str(e), 'danger')
+    return redirect(url_for('views.sprzet_card', sprzet_id=sprzet_id))
+
+
 @views_bp.route('/sprzet/rename_id/<old_id>', methods=['POST'])
 @quartermaster_required
 def sprzet_rename_id(old_id: str):
-    """Zmienia ID istniejącego sprzętu – przypisanie kodu z naklejki przez zmianę identyfikatora.
-
-    Zasady:
-    - walidacja i normalizacja nowego ID jak przy dodawaniu
-    - unikalność nowego ID
-    - skopiowanie dokumentu pod nowy klucz (zaktualizowane pole 'id')
-    - aktualizacja referencji: dzieci.parent_id, usterki.sprzet_id, wypozyczenia.item_id
-    - usunięcie starego dokumentu po sukcesie
-    - log akcji 'rename_id'
-    """
-    # Kontekst powrotu do listy
+    """Backward-compatible endpoint for callers that still use equipment ID rename."""
     return_query = (request.form.get('return_query') or '').strip()
-
-    # Pobierz i znormalizuj nowe ID
     raw_new_id = (request.form.get('new_id') or '').strip()
-    # Reguły normalizacji takie jak w sprzet_add
     dozwolone_znaki = {
         'ą': 'A', 'ć': 'C', 'ę': 'E', 'ł': 'L', 'ń': 'N', 'ó': 'O', 'ś': 'S', 'ź': 'Z', 'ż': 'Z',
         'Ą': 'A', 'Ć': 'C', 'Ę': 'E', 'Ł': 'L', 'Ń': 'N', 'Ó': 'O', 'Ś': 'S', 'Ź': 'Z', 'Ż': 'Z',
@@ -1045,94 +1265,111 @@ def sprzet_rename_id(old_id: str):
     if not new_id:
         flash('Nowe ID nie może być puste.', 'danger')
         return redirect(url_for('views.sprzet_card', sprzet_id=old_id) + (f'?return={return_query}' if return_query else ''))
-
     if new_id == old_id:
         flash('Nowe ID jest identyczne ze starym – brak zmian.', 'info')
         return redirect(url_for('views.sprzet_card', sprzet_id=old_id) + (f'?return={return_query}' if return_query else ''))
 
-    # Walidacja unikalności
-    if get_sprzet_item(new_id):
-        flash(f'Sprzęt o ID {new_id} już istnieje. Wybierz inne.', 'danger')
-        return redirect(url_for('views.sprzet_card', sprzet_id=old_id) + (f'?return={return_query}' if return_query else ''))
-
-    # Pobierz stary dokument
     old_doc = get_sprzet_item(old_id)
     if not old_doc:
         flash(f'Nie znaleziono sprzętu {old_id}.', 'danger')
         return redirect(url_for('views.sprzet_list'))
 
-    # Przygotuj dane nowego dokumentu – zachowaj wszystkie pola poza technicznymi
-    new_doc = dict(old_doc or {})
-    new_doc['id'] = new_id
-    # Usuń ewentualne cache/aftermath pola
-    new_doc.pop('zdjecia_lista_url', None)
-
-    # Jeśli brak jawnej listy zdjęć, spróbuj zapisać aktualny fallback, aby nie zniknęły po zmianie prefiksu
+    rename_overrides = {}
     try:
-        from .gcs_utils import list_equipment_photos
-        if new_doc.get('zdjecia') is None:
-            new_doc['zdjecia'] = list_equipment_photos(old_id)
+        if old_doc.get('zdjecia') is None:
+            from .gcs_utils import list_equipment_photos
+            rename_overrides['zdjecia'] = list_equipment_photos(old_id)
     except Exception:
         pass
 
-    # Zapisz nowy dokument pod nowym ID
-    set_item(COLLECTION_SPRZET, new_id, {k: v for k, v in new_doc.items() if k != 'id'})
+    try:
+        active_loans_moved = begin_sprzet_id_rename(old_id, new_id, overrides=rename_overrides)
+    except SprzetRenameError as e:
+        flash(str(e), 'danger')
+        return redirect(url_for('views.sprzet_card', sprzet_id=old_id) + (f'?return={return_query}' if return_query else ''))
 
-    # Aktualizacje referencji
     update_errors = []
     updated_children = 0
-    for child in get_items_by_parent(old_id) or []:
-        try:
-            update_sprzet(child['id'], parent_id=new_id)
-            updated_children += 1
-        except Exception:
-            update_errors.append(f"child:{child.get('id')}")
+    try:
+        for child in get_items_by_parent(old_id) or []:
+            try:
+                update_sprzet(child['id'], parent_id=new_id)
+                updated_children += 1
+            except Exception:
+                update_errors.append(f"child:{child.get('id')}")
+    except Exception:
+        update_errors.append('children_fetch')
 
     updated_usterki = 0
-    for u in get_usterki_for_sprzet(old_id) or []:
-        try:
-            update_usterka(u['id'], sprzet_id=new_id)
-            updated_usterki += 1
-        except Exception:
-            update_errors.append(f"usterka:{u.get('id')}")
-
-    updated_loans = 0
     try:
-        from .db_firestore import get_loans_for_item
-        for ln in get_loans_for_item(old_id) or []:
+        for usterka in get_usterki_for_sprzet(old_id, order_by_date=False) or []:
             try:
-                update_item(COLLECTION_WYPOZYCZENIA, ln['id'], item_id=new_id)
+                update_usterka(usterka['id'], sprzet_id=new_id)
+                updated_usterki += 1
+            except Exception:
+                update_errors.append(f"usterka:{usterka.get('id')}")
+    except Exception:
+        update_errors.append('usterki_fetch')
+
+    updated_loans = active_loans_moved
+    try:
+        for loan in get_loans_for_item(old_id, order_by_timestamp=False) or []:
+            try:
+                update_item(COLLECTION_WYPOZYCZENIA, loan['id'], item_id=new_id)
                 updated_loans += 1
             except Exception:
-                update_errors.append(f"loan:{ln.get('id')}")
+                update_errors.append(f"loan:{loan.get('id')}")
     except Exception:
         update_errors.append('loans_fetch')
 
     if update_errors:
         flash(
             f'Nie udało się zaktualizować wszystkich powiązań ({len(update_errors)} błędów). '
-            f'Stary rekord {old_id} nie został usunięty.',
+            f'Stary rekord {old_id} pozostaje zablokowany; ponów zmianę ID, aby dokończyć.',
             'warning'
         )
         return redirect(url_for('views.sprzet_card', sprzet_id=old_id) + (f'?return={return_query}' if return_query else ''))
 
-    # Usuń stary dokument dopiero po wszystkich aktualizacjach
-    delete_item(COLLECTION_SPRZET, old_id)
+    try:
+        complete_sprzet_id_rename(old_id, new_id)
+    except Exception as e:
+        flash(f'Nie udało się zakończyć zmiany ID ({e}). Stary rekord {old_id} pozostaje zablokowany.', 'warning')
+        return redirect(url_for('views.sprzet_card', sprzet_id=old_id) + (f'?return={return_query}' if return_query else ''))
 
-    # Zaloguj operację
+    new_doc = get_sprzet_item(new_id) or {'id': new_id}
+    old_doc.pop('_loan_sync', None)
+    new_doc.pop('_loan_sync', None)
     add_log(session.get('user_id'), 'rename_id', 'sprzet', new_id,
-            details={'from': old_id, 'to': new_id, 'children_updated': updated_children, 'usterki_updated': updated_usterki, 'loans_updated': updated_loans},
-            before={k: v for k, v in old_doc.items() if k not in ['zdjecia_lista_url']}, after={k: v for k, v in new_doc.items() if k not in ['zdjecia_lista_url']})
-
+            details={'from': old_id, 'to': new_id, 'children_updated': updated_children,
+                      'usterki_updated': updated_usterki, 'loans_updated': updated_loans},
+            before=old_doc, after=new_doc)
     flash(f'Zmieniono ID sprzętu: {old_id} → {new_id}.', 'success')
-    # Przekierowanie na nową kartę; zachowaj powrót do listy
     if return_query:
         return redirect(url_for('views.sprzet_card', sprzet_id=new_id) + f'?return={return_query}')
     return redirect(url_for('views.sprzet_card', sprzet_id=new_id))
 
+
 @views_bp.route('/sprzet/<sprzet_id>', methods=['GET', 'POST'])
 @login_required
 def sprzet_card(sprzet_id):
+    return_query = (request.args.get('return') or request.form.get('return') or '').strip()
+    qr_target = get_qr_assignment(sprzet_id) if is_predefined_qr_code(sprzet_id) else None
+    if qr_target and qr_target != sprzet_id:
+        target_url = url_for('views.sprzet_card', sprzet_id=qr_target)
+        if return_query:
+            target_url += f'?return={return_query}'
+        return redirect(target_url)
+
+    if is_predefined_qr_code(sprzet_id):
+        legacy_item = get_sprzet_item(sprzet_id)
+        if legacy_item:
+            sync = legacy_item.get('_loan_sync') if isinstance(legacy_item, dict) else None
+            if isinstance(sync, dict) and sync.get('renamed_to'):
+                target_url = url_for('views.sprzet_card', sprzet_id=str(sync['renamed_to']))
+                if return_query:
+                    target_url += f'?return={return_query}'
+                return redirect(target_url)
+
     sprzet_item = get_sprzet_item(sprzet_id)
     if not sprzet_item:
         flash(f'Sprzęt "{sprzet_id}" nie został znaleziony.', 'danger')
@@ -1224,18 +1461,26 @@ def sprzet_card(sprzet_id):
             sprzet_item['magazyn_display'] = sprzet_item['lokalizacja']
 
     # Aktywne wypożyczenie
-    loans = get_loans_for_item(sprzet_id)
+    loans = get_loans_for_item(sprzet_id, order_by_timestamp=False)
+    loans.sort(key=lambda loan: str(loan.get('timestamp') or ''))
     active_loan = next((l for l in loans if l.get('status') == 'active'), None)
+    sync_data = sprzet_item.get('_loan_sync') or {}
+    loan_unavailable = active_loan or (isinstance(sync_data, dict) and
+                                       (sync_data.get('renamed_to') or sync_data.get('rename_in_progress')))
+    usterki = get_usterki_for_sprzet(sprzet_id, order_by_date=False)
+    usterki.sort(key=lambda usterka: str(usterka.get('data_zgloszenia') or ''))
 
     qr_env = (os.getenv('QR_URL') or '').strip()
     qr_url_base = (qr_env.rstrip('/') if qr_env else request.host_url.rstrip('/'))
 
     return render_template('sprzet_card.html', sprzet=sprzet_item,
-                           usterki=get_usterki_for_sprzet(sprzet_id),
+                           usterki=usterki,
                            logs=logs,
                            loans=loans,
                            active_loan=active_loan,
+                           loan_unavailable=loan_unavailable,
                            qr_url_base=qr_url_base,
+                           qr_assignments=get_sprzet_qr_assignments(sprzet_item['id']),
                            return_query=return_query)
 
 
@@ -1692,7 +1937,8 @@ def sprzet_bulk_delete():
 def loans_list():
     show_history = request.args.get('history', '0') == '1'
     if show_history:
-        loans = get_all_items(COLLECTION_WYPOZYCZENIA, order_by='timestamp')
+        loans = get_all_items(COLLECTION_WYPOZYCZENIA)
+        loans.sort(key=lambda loan: str(loan.get('timestamp') or ''), reverse=True)
     else:
         loans = get_active_loans()
 
@@ -1704,7 +1950,12 @@ def loans_list():
 @views_bp.route('/loan/add/<item_id>', methods=['GET', 'POST'])
 @quartermaster_required
 def loan_add(item_id):
-    item = get_sprzet_item(item_id)
+    try:
+        item = get_sprzet_item(item_id)
+    except Exception:
+        current_app.logger.exception('Nie udało się odczytać sprzętu przed wypożyczeniem.')
+        flash('Nie udało się sprawdzić dostępności sprzętu. Spróbuj ponownie.', 'danger')
+        return redirect(url_for('views.sprzet_list'))
     if not item:
         flash('Nie znaleziono przedmiotu.', 'danger')
         return redirect(url_for('views.sprzet_list'))
@@ -1722,8 +1973,23 @@ def loan_add(item_id):
             'uwagi': request.form.get('uwagi'),
             'added_by': session.get('user_id')
         }
-        add_loan(data)
-        add_log(session.get('user_id'), 'loan', 'sprzet', item_id, after=data)
+        try:
+            add_loan(data)
+        except LoanAlreadyActive:
+            flash('Ten sprzęt jest już wypożyczony.', 'warning')
+            return redirect(url_for('views.sprzet_card', sprzet_id=item_id))
+        except LoanItemUnavailable as e:
+            flash(str(e), 'warning')
+            return redirect(url_for('views.sprzet_card', sprzet_id=item_id))
+        except Exception:
+            current_app.logger.exception('Nie udało się zapisać wypożyczenia.')
+            flash('Nie udało się zapisać wypożyczenia. Spróbuj ponownie.', 'danger')
+            return redirect(url_for('views.sprzet_card', sprzet_id=item_id))
+        try:
+            add_log(session.get('user_id'), 'loan', 'sprzet', item_id, after=data)
+        except Exception:
+            current_app.logger.exception('Nie udało się zapisać logu wypożyczenia.')
+            flash('Wypożyczenie zapisano, ale nie udało się zapisać logu.', 'warning')
         # Automatyczne osiągnięcia – przypisz po e‑mailu w polu 'kontakt'
         try:
             from .achievements_service import maybe_award_on_loan_created
@@ -1733,6 +1999,20 @@ def loan_add(item_id):
         flash(f'Wypożyczono {item_id}.', 'success')
         return redirect(url_for('views.loans_list'))
     
+    sync_data = item.get('_loan_sync') or {}
+    if isinstance(sync_data, dict) and (sync_data.get('renamed_to') or sync_data.get('rename_in_progress')):
+        flash('Identyfikator sprzętu jest zmieniany; wypożyczenie jest niedostępne.', 'warning')
+        return redirect(url_for('views.sprzet_card', sprzet_id=item_id))
+    try:
+        loans = get_loans_for_item(item_id, order_by_timestamp=False)
+    except Exception:
+        current_app.logger.exception('Nie udało się sprawdzić dostępności sprzętu.')
+        flash('Nie udało się sprawdzić dostępności sprzętu. Spróbuj ponownie.', 'danger')
+        return redirect(url_for('views.sprzet_card', sprzet_id=item_id))
+    if any(loan.get('status') == 'active' for loan in loans):
+        flash('Ten sprzęt jest już wypożyczony.', 'warning')
+        return redirect(url_for('views.sprzet_card', sprzet_id=item_id))
+
     from .db_users import get_all_users
     users = get_all_users()
     user_names = sorted(list(set(build_user_map(users).values())))
@@ -1774,7 +2054,15 @@ def loan_return(loan_id):
             flash('Osoba która wypożyczała nie może sama sobie zwrócić wypożyczenia.', 'danger')
             return redirect(url_for('views.loans_list'))
 
-    mark_loan_returned(loan_id)
+    try:
+        returned = mark_loan_returned(loan_id)
+    except Exception:
+        current_app.logger.exception('Nie udało się zapisać zwrotu wypożyczenia.')
+        flash('Nie udało się zapisać zwrotu. Spróbuj ponownie.', 'danger')
+        return redirect(url_for('views.loans_list'))
+    if not returned:
+        flash('Wypożyczenie zostało już zwrócone lub nie istnieje.', 'warning')
+        return redirect(url_for('views.loans_list'))
     # Automatyczne osiągnięcia – szybki zwrot (dla wypożyczającego)
     try:
         from .achievements_service import maybe_award_on_loan_return
@@ -2793,6 +3081,11 @@ def list_add_item(list_id):
         return redirect(url_for('views.list_view', list_id=list_id))
 
     item_id = (request.form.get('item_id') or request.args.get('item_id') or '').strip()
+    try:
+        item_id = parse_qr_sticker_code(item_id) if item_id else item_id
+    except ValueError:
+        pass
+    item_id = resolve_qr_code(item_id) or item_id
     if not item_id or not get_sprzet_item(item_id):
         if request.args.get('ajax'):
             return jsonify({'ok': False, 'error': 'not_found'}), 404

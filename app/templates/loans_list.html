@@ -28,7 +28,7 @@
                 </thead>
                 <tbody>
                 {% for loan in loans %}
-                    <tr {% if loan.status == 'returned' %}class="table-secondary text-muted"{% endif %}>
+                    <tr {% if loan.status == 'returned' %}class="loan-returned"{% endif %}>
                         <td>
                             <a href="{{ url_for('views.sprzet_card', sprzet_id=loan.item_id) }}">
                                 [{{ loan.item.id }}] {{ loan.item.nazwa or loan.item.typ or '' }}

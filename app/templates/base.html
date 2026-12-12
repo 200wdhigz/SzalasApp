@@ -37,6 +37,72 @@
             padding-top: 20px;
             padding-bottom: 50px;
         }
+
+        [data-bs-theme="dark"] .table {
+            --bs-table-color: var(--bs-body-color);
+            --bs-table-bg: var(--bs-body-bg);
+            --bs-table-border-color: var(--bs-border-color);
+            --bs-table-striped-color: var(--bs-body-color);
+            --bs-table-striped-bg: rgba(var(--bs-emphasis-color-rgb), 0.05);
+            --bs-table-active-color: var(--bs-body-color);
+            --bs-table-active-bg: rgba(var(--bs-emphasis-color-rgb), 0.1);
+            --bs-table-hover-color: var(--bs-body-color);
+            --bs-table-hover-bg: rgba(var(--bs-emphasis-color-rgb), 0.075);
+        }
+
+        [data-bs-theme="dark"] .table-light,
+        [data-bs-theme="dark"] .table-secondary,
+        [data-bs-theme="dark"] .table-dark {
+            --bs-table-color: var(--bs-body-color);
+            --bs-table-bg: var(--bs-tertiary-bg);
+            --bs-table-border-color: var(--bs-border-color);
+            --bs-table-striped-color: var(--bs-body-color);
+            --bs-table-striped-bg: rgba(var(--bs-emphasis-color-rgb), 0.05);
+            --bs-table-active-color: var(--bs-body-color);
+            --bs-table-active-bg: rgba(var(--bs-emphasis-color-rgb), 0.1);
+            --bs-table-hover-color: var(--bs-body-color);
+            --bs-table-hover-bg: rgba(var(--bs-emphasis-color-rgb), 0.075);
+        }
+
+        [data-bs-theme="dark"] .table-success {
+            --bs-table-color: var(--bs-success-text-emphasis);
+            --bs-table-bg: var(--bs-success-bg-subtle);
+            --bs-table-border-color: var(--bs-success-border-subtle);
+            --bs-table-striped-color: var(--bs-success-text-emphasis);
+            --bs-table-striped-bg: rgba(var(--bs-emphasis-color-rgb), 0.05);
+            --bs-table-active-color: var(--bs-success-text-emphasis);
+            --bs-table-active-bg: rgba(var(--bs-emphasis-color-rgb), 0.1);
+            --bs-table-hover-color: var(--bs-success-text-emphasis);
+            --bs-table-hover-bg: rgba(var(--bs-emphasis-color-rgb), 0.075);
+        }
+
+        [data-bs-theme="dark"] .table-warning {
+            --bs-table-color: var(--bs-warning-text-emphasis);
+            --bs-table-bg: var(--bs-warning-bg-subtle);
+            --bs-table-border-color: var(--bs-warning-border-subtle);
+            --bs-table-striped-color: var(--bs-warning-text-emphasis);
+            --bs-table-striped-bg: rgba(var(--bs-emphasis-color-rgb), 0.05);
+            --bs-table-active-color: var(--bs-warning-text-emphasis);
+            --bs-table-active-bg: rgba(var(--bs-emphasis-color-rgb), 0.1);
+            --bs-table-hover-color: var(--bs-warning-text-emphasis);
+            --bs-table-hover-bg: rgba(var(--bs-emphasis-color-rgb), 0.075);
+        }
+
+        .table > tbody > tr.loan-returned {
+            --bs-table-color: var(--bs-body-color);
+            --bs-table-bg: var(--bs-secondary-bg);
+            --bs-table-border-color: var(--bs-border-color);
+            --bs-table-striped-color: var(--bs-body-color);
+            --bs-table-striped-bg: rgba(var(--bs-emphasis-color-rgb), 0.05);
+            --bs-table-active-color: var(--bs-body-color);
+            --bs-table-active-bg: rgba(var(--bs-emphasis-color-rgb), 0.1);
+            --bs-table-hover-color: var(--bs-body-color);
+            --bs-table-hover-bg: rgba(var(--bs-emphasis-color-rgb), 0.075);
+        }
+
+        [data-bs-theme="dark"] .table > tbody > tr.loan-returned {
+            --bs-table-bg: var(--bs-tertiary-bg);
+        }
     </style>
 </head>
 <body>
@@ -260,8 +326,10 @@
 
     function _isAllowedPath(pathname) {
         const p = String(pathname || '');
-        const lower = p.toLowerCase();
-        return ALLOWED_PATH_PREFIXES.some(prefix => lower.startsWith(prefix) && p.length > prefix.length);
+        if (!ALLOWED_PATH_PREFIXES.some(prefix => p.toLowerCase().startsWith(prefix))) return false;
+        const parts = p.split('/').filter(Boolean);
+        return parts.length === 2 && parts[0].toLowerCase() === 'sprzet'
+            || parts.length === 2 && parts[0].toLowerCase() === 'usterka';
     }
 
     function _redirectToInternalPath(pathWithQuery) {

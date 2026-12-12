@@ -1,9 +1,84 @@
 {% macro render_log_table(logs, show_user=True, show_target=True, IS_QUARTERMASTER=False, csrf_token=None, table_id="logs") %}
 <style>
-    /* Przyspieszenie otwierania szczegółów poprzez wyłączenie animacji dla dużych wierszy */
-    .log-details-row.collapsing {
-        transition: none !important;
-        display: none;
+    .log-details-row > td {
+        width: 100%;
+    }
+
+    .log-details-card {
+        max-width: 100%;
+        overflow: hidden;
+    }
+
+    .log-json-grid {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+        gap: 1rem;
+        width: 100%;
+    }
+
+    .log-json-column {
+        min-width: 0;
+    }
+
+    @media (max-width: 991.98px) {
+        .log-json-grid {
+            grid-template-columns: minmax(0, 1fr);
+        }
+    }
+
+    .log-json,
+    .log-details-json {
+        min-width: 0;
+        overflow-wrap: anywhere;
+        word-break: break-word;
+        white-space: pre-wrap;
+        max-width: 100%;
+        max-height: 400px;
+        overflow: auto;
+    }
+
+    .log-details-json {
+        max-width: 100%;
+        max-height: 400px;
+        overflow: auto;
+    }
+
+    .log-removed-line,
+    .log-added-line,
+    .log-changed-line {
+        display: block;
+        margin: 0 -0.5rem;
+        padding: 0 0.5rem;
+    }
+
+    .log-removed-line {
+        background: rgba(220, 53, 69, 0.18);
+        box-shadow: inset 3px 0 0 #dc3545;
+    }
+
+    .log-added-line {
+        background: rgba(25, 135, 84, 0.18);
+        box-shadow: inset 3px 0 0 #198754;
+    }
+
+    .log-changed-line {
+        background: rgba(255, 193, 7, 0.28);
+        box-shadow: inset 3px 0 0 #ffc107;
+    }
+
+    [id^="log-after-"] .log-changed-line {
+        background: rgba(255, 193, 7, 0.28);
+        box-shadow: inset 3px 0 0 #fd7e14;
+    }
+
+    .log-linked-line {
+        outline: 2px solid #0d6efd;
+        outline-offset: -2px;
+        filter: brightness(1.08);
+    }
+
+    .log-key-line {
+        display: block;
     }
 </style>
 <div class="table-responsive shadow-sm rounded">
@@ -48,6 +123,10 @@
                         <span class="badge text-bg-warning">Cofnięto dodanie</span>
                     {% elif log.action == 'loan' %}
                         <span class="badge text-bg-primary">Wypożyczenie</span>
+                    {% elif log.action == 'qr_assign' %}
+                        <span class="badge text-bg-success">Przypisano QR</span>
+                    {% elif log.action == 'qr_unassign' %}
+                        <span class="badge text-bg-warning">Odpięto QR</span>
                     {% else %}
                         <span class="badge text-bg-secondary">{{ log.action }}</span>
                     {% endif %}
@@ -81,60 +160,224 @@
                 </td>
             </tr>
             <tr class="collapse log-details-row" id="collapse-{{ log_idx }}">
-                <td colspan="{% if show_user and show_target %}6{% elif show_user or show_target %}5{% else %}4{% endif %}" class="p-0 border-top-0">
-                    <div class="p-4 bg-body-tertiary border-start border-end">
-                        <div class="row g-3">
-                            <div class="col-md-6">
-                                <div class="card border-0 shadow-sm h-100">
-                                    <div class="card-header py-2">
-                                        <h6 class="text-muted small fw-bold text-uppercase mb-0">Stan przed:</h6>
-                                    </div>
-                                    <div class="card-body p-0">
-                                        {% if log.before %}
-                                            <pre class="m-0 p-3 small" style="max-height: 350px; overflow-y: auto; white-space: pre-wrap; word-break: break-all;"><code>{{ log.before | tojson(indent=2) }}</code></pre>
-                                        {% else %}
-                                            <div class="p-3 text-muted small"><em>Brak danych historycznych</em></div>
-                                        {% endif %}
-                                    </div>
-                                </div>
+                <td colspan="{% if show_user and show_target %}6{% elif show_user or show_target %}5{% else %}4{% endif %}" class="p-0 border-0">
+                    <div class="card border-0 shadow-sm m-2 log-details-card">
+                <div class="card-header d-flex justify-content-between align-items-center">
+                    <strong>Szczegóły zmiany</strong>
+                    <small class="text-muted">ID Loga: <code>{{ log.id }}</code></small>
+                </div>
+                <div class="card-body">
+                    {% if log.before or log.after %}
+                        <div class="d-flex flex-wrap gap-3 mb-2 small">
+                            <span><span class="badge bg-danger-subtle text-danger-emphasis">−</span> usunięto zmienną</span>
+                            <span><span class="badge bg-success-subtle text-success-emphasis">+</span> dodano zmienną</span>
+                            <span><span class="badge bg-warning-subtle text-warning-emphasis" style="background-color:#ffc107">~</span> zmieniono wartość</span>
+                        </div>
+                        <div class="log-json-grid">
+                            <div class="log-json-column">
+                                <h6 class="text-danger small fw-bold text-uppercase mb-2">Przed</h6>
+                                <pre class="log-json bg-danger-subtle border border-danger-subtle rounded p-3 mb-0"><code id="log-before-{{ log_idx }}">{{ log.before | tojson(indent=2) if log.before else 'null' }}</code></pre>
                             </div>
-                            <div class="col-md-6">
-                                <div class="card border-0 shadow-sm h-100">
-                                    <div class="card-header py-2">
-                                        <h6 class="text-muted small fw-bold text-uppercase mb-0">Stan po:</h6>
-                                    </div>
-                                    <div class="card-body p-0">
-                                        {% if log.after %}
-                                            <pre class="m-0 p-3 small" style="max-height: 350px; overflow-y: auto; white-space: pre-wrap; word-break: break-all;"><code>{{ log.after | tojson(indent=2) }}</code></pre>
-                                        {% else %}
-                                            <div class="p-3 text-muted small"><em>Brak danych końcowych</em></div>
-                                        {% endif %}
-                                    </div>
-                                </div>
+                            <div class="log-json-column">
+                                <h6 class="text-success small fw-bold text-uppercase mb-2">Po</h6>
+                                <pre class="log-json bg-success-subtle border border-success-subtle rounded p-3 mb-0"><code id="log-after-{{ log_idx }}">{{ log.after | tojson(indent=2) if log.after else 'null' }}</code></pre>
                             </div>
                         </div>
-                        {% if log.details %}
-                            <div class="mt-3">
-                                <div class="card border-0 shadow-sm">
-                                    <div class="card-header py-2">
-                                        <h6 class="text-muted small fw-bold text-uppercase mb-0">Dodatkowe szczegóły:</h6>
-                                    </div>
-                                    <div class="card-body p-0">
-                                        <pre class="m-0 p-3 small" style="white-space: pre-wrap; word-break: break-all;"><code>{{ log.details | tojson(indent=2) }}</code></pre>
-                                    </div>
-                                </div>
-                            </div>
-                        {% endif %}
-                        <div class="mt-3 text-end">
-                            <small class="text-muted">ID Loga: <code>{{ log.id }}</code></small>
+                    {% else %}
+                        <div class="text-muted small">Brak danych zmiany. Szczegóły operacji dostępne poniżej.</div>
+                    {% endif %}
+
+                    {% if log.details %}
+                        <div class="mt-3">
+                            <h6 class="text-muted small fw-bold text-uppercase mb-2">Dodatkowe szczegóły</h6>
+                            <pre class="bg-body-tertiary border rounded p-3 mb-0 small log-details-json"><code>{{ log.details | tojson(indent=2) }}</code></pre>
                         </div>
+                    {% endif %}
+                </div>
                     </div>
                 </td>
-            </tr>
-        {% endfor %}
-        </tbody>
-    </table>
+                </tr>
+            {% endfor %}
+            </tbody>
+        </table>
 </div>
+
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    function parseJsonCode(elementId) {
+        const element = document.getElementById(elementId);
+        if (!element) return null;
+        try { return JSON.parse(element.textContent); } catch (_) { return null; }
+    }
+
+    function flatten(value, prefix, result) {
+        if (value && typeof value === 'object' && !Array.isArray(value)) {
+            Object.entries(value).forEach(([key, nested]) => {
+                const path = prefix ? prefix + '.' + key : key;
+                flatten(nested, path, result);
+            });
+        } else if (value && typeof value === 'object' && Array.isArray(value)) {
+            result[prefix] = JSON.stringify(value);
+        } else if (prefix) {
+            result[prefix] = JSON.stringify(value);
+        }
+    }
+
+    document.querySelectorAll('[id^="log-before-"]').forEach(function (beforeElement) {
+        const suffix = beforeElement.id.replace(/^log-before-/, '');
+        const afterElement = document.getElementById('log-after-' + suffix);
+        if (!afterElement) return;
+
+        const before = parseJsonCode('log-before-' + suffix);
+        const after = parseJsonCode('log-after-' + suffix);
+        const beforeFlat = {};
+        const afterFlat = {};
+        flatten(before, '', beforeFlat);
+        flatten(after, '', afterFlat);
+        const removedKeys = new Set();
+        const addedKeys = new Set();
+        const changedKeys = new Set();
+
+        [...new Set([...Object.keys(beforeFlat), ...Object.keys(afterFlat)])].forEach(function (path) {
+            const beforePresent = Object.prototype.hasOwnProperty.call(beforeFlat, path);
+            const afterPresent = Object.prototype.hasOwnProperty.call(afterFlat, path);
+            if (beforePresent && !afterPresent) removedKeys.add(path);
+            else if (!beforePresent && afterPresent) addedKeys.add(path);
+            else if (beforeFlat[path] !== afterFlat[path]) changedKeys.add(path);
+        });
+
+        function highlightElement(element, side) {
+            const lines = element.textContent.split('\n');
+            element.innerHTML = lines.map(function (line) {
+                const match = line.match(/^\s*"([^"]+)":/);
+                if (!match) return '<span class="log-key-line">' + escapeHtml(line) + '</span>';
+                const lineKey = match[1];
+                const matchingPaths = {
+                    removed: [...removedKeys].filter(path => path === lineKey || path.endsWith('.' + lineKey)),
+                    added: [...addedKeys].filter(path => path === lineKey || path.endsWith('.' + lineKey)),
+                    changed: [...changedKeys].filter(path => path === lineKey || path.endsWith('.' + lineKey)),
+                };
+                if (side === 'before' && matchingPaths.removed.length) {
+                    return '<span class="log-key-line log-removed-line" title="Usunięta zmienna">' + escapeHtml(line) + '</span>';
+                }
+                if (side === 'before' && matchingPaths.changed.length) {
+                    return '<span class="log-key-line log-changed-line" title="Zmieniona wartość">' + escapeHtml(line) + '</span>';
+                }
+                if (side === 'after' && matchingPaths.added.length) {
+                    return '<span class="log-key-line log-added-line" title="Dodana zmienna">' + escapeHtml(line) + '</span>';
+                }
+                if (side === 'after' && matchingPaths.changed.length) {
+                    return '<span class="log-key-line log-changed-line" title="Zmieniona wartość">' + escapeHtml(line) + '</span>';
+                }
+                return '<span class="log-key-line" title="Niezmieniona zmienna">' + escapeHtml(line) + '</span>';
+            }).join('\n');
+        }
+
+        highlightElement(beforeElement, 'before');
+        highlightElement(afterElement, 'after');
+
+        [beforeElement, afterElement].forEach(function (element) {
+            element.querySelectorAll('span').forEach(function (line) {
+                line.style.cursor = 'pointer';
+
+                line.addEventListener('click', function () {
+                    const linkKeyMatch = line.textContent.match(/^\s*"([^"]+)":/);
+                    if (!linkKeyMatch) return;
+                    const linkKey = linkKeyMatch[1];
+
+                    [beforeElement, afterElement].forEach(function (other) {
+                        if (other === element) return;
+                        const otherLines = other.querySelectorAll('span');
+                        for (const otherLine of otherLines) {
+                            const otherMatch = otherLine.textContent.match(/^\s*"([^"]+)":/);
+                            if (otherMatch && otherMatch[1] === linkKey) {
+                                const targetContainer = other.closest('.log-json');
+                                if (targetContainer) {
+                                    const lineOffset = otherLine.offsetTop;
+                                    targetContainer.scrollTo({
+                                        top: Math.max(0, lineOffset - targetContainer.clientHeight / 3),
+                                        behavior: 'smooth',
+                                    });
+                                }
+                                otherLine.classList.add('log-linked-line');
+                                setTimeout(function () {
+                                    otherLine.classList.remove('log-linked-line');
+                                }, 1400);
+                                return;
+                            }
+                        }
+                    });
+                });
+
+                line.addEventListener('mouseenter', function () {
+                    const linkKeyMatch = line.textContent.match(/^\s*"([^"]+)":/);
+                    if (!linkKeyMatch) return;
+                    const linkKey = linkKeyMatch[1];
+                    [beforeElement, afterElement].forEach(function (other) {
+                        other.querySelectorAll('span').forEach(function (otherLine) {
+                            const otherMatch = otherLine.textContent.match(/^\s*"([^"]+)":/);
+                            if (otherMatch && otherMatch[1] === linkKey) {
+                                otherLine.classList.add('log-linked-line');
+                            }
+                        });
+                    });
+                });
+                line.addEventListener('mouseleave', function () {
+                    [beforeElement, afterElement].forEach(function (other) {
+                        other.querySelectorAll('.log-linked-line').forEach(function (linked) {
+                            linked.classList.remove('log-linked-line');
+                        });
+                    });
+                });
+            });
+        });
+    });
+
+    function escapeHtml(value) {
+        return String(value)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;');
+    }
+
+    document.querySelectorAll('.log-json-grid').forEach(function (grid) {
+        const columns = grid.querySelectorAll('.log-json-column');
+        if (columns.length !== 2) return;
+
+        const left = columns[0].querySelector('.log-json');
+        const right = columns[1].querySelector('.log-json');
+        if (!left || !right) return;
+
+        let syncingLeft = false;
+        let syncingRight = false;
+
+        function syncScroll(source, target) {
+            const sourceRange = source.scrollHeight - source.clientHeight;
+            const targetRange = target.scrollHeight - target.clientHeight;
+            if (sourceRange <= 0 || targetRange <= 0) return;
+            target.scrollTop = source.scrollTop * (targetRange / sourceRange);
+        }
+
+        left.addEventListener('scroll', function () {
+            if (syncingLeft) {
+                syncingLeft = false;
+                return;
+            }
+            syncingRight = true;
+            syncScroll(left, right);
+        });
+
+        right.addEventListener('scroll', function () {
+            if (syncingRight) {
+                syncingRight = false;
+                return;
+            }
+            syncingLeft = true;
+            syncScroll(right, left);
+        });
+    });
+});
+</script>
 {% endmacro %}
 
 {% macro render_field(label, value, link=None, is_full=False) %}
