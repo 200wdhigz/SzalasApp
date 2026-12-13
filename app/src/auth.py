@@ -1,4 +1,5 @@
-from flask import Blueprint, render_template, request, redirect, url_for, flash, session
+import html
+from flask import Blueprint, current_app, render_template, request, redirect, url_for, flash, session
 from functools import wraps
 import requests
 import secrets
@@ -9,6 +10,7 @@ from urllib.parse import urlparse
 from . import GOOGLE_API_KEY
 from .db_users import get_user_by_uid, create_user
 from .db_firestore import _warsaw_now, get_config, update_config  # re-export dla testów i spójnego użycia czasu
+from .email_utils import email_button, render_branded_email, send_email
 
 auth_bp = Blueprint('auth', __name__, url_prefix='/')
 
@@ -167,6 +169,57 @@ def login():
         return redirect(url_for('auth.login'))
 
     return render_template('login.html')
+
+
+@auth_bp.route('/password-reset', methods=['GET', 'POST'])
+def password_reset():
+    if request.method == 'POST':
+        token = request.form.get('_csrf_token')
+        if not token or token != session.get('_csrf_token'):
+            flash('Błąd weryfikacji CSRF. Odśwież stronę i spróbuj ponownie.', 'danger')
+            return redirect(url_for('auth.password_reset'))
+
+        email = (request.form.get('email') or '').strip().lower()
+        if not email:
+            flash('Podaj adres e-mail konta.', 'danger')
+            return redirect(url_for('auth.password_reset'))
+
+        try:
+            user = auth.get_user_by_email(email)
+            if not user.disabled:
+                reset_link = auth.generate_password_reset_link(email)
+                safe_link = html.escape(reset_link, quote=True)
+                reset_html = (
+                    '<p>Otrzymaliśmy prośbę o ustawienie nowego hasła do SzałasApp.</p>'
+                    '<p>Kliknij przycisk, aby bezpiecznie ustawić nowe hasło. Link jest jednorazowy i ma ograniczony czas ważności.</p>'
+                    + email_button('Ustaw nowe hasło', reset_link)
+                    + '<p style="font-size:13px;color:#66736d;">Jeśli nie proszono o reset hasła, zignoruj tę wiadomość.</p>'
+                    + '<p style="font-size:13px;color:#66736d;">Jeśli przycisk nie działa, skopiuj ten adres do przeglądarki:<br>'
+                    f'<a href="{safe_link}" style="color:#176b53;word-break:break-all;">{html.escape(reset_link)}</a></p>'
+                )
+                send_email(
+                    [email],
+                    'Reset hasła do SzałasApp',
+                    (
+                        'Otrzymaliśmy prośbę o ustawienie nowego hasła do SzałasApp.\n\n'
+                        f'Ustaw nowe hasło, korzystając z linku:\n{reset_link}\n\n'
+                        'Jeśli nie proszono o reset hasła, zignoruj tę wiadomość.'
+                    ),
+                    render_branded_email(
+                        'Ustaw nowe hasło',
+                        reset_html,
+                        preheader='Użyj bezpiecznego linku, aby ustawić nowe hasło do SzałasApp.',
+                    ),
+                )
+        except auth.UserNotFoundError:
+            pass
+        except Exception:
+            current_app.logger.exception('Nie udało się przetworzyć prośby o reset hasła.')
+
+        return redirect(url_for('auth.password_reset', sent='1'))
+
+    return render_template('password_reset.html', sent=request.args.get('sent') == '1')
+
 
 @auth_bp.route('/logout')
 def logout():

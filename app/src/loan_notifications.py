@@ -1,12 +1,10 @@
 import html
-import os
-import smtplib
-from email.message import EmailMessage
 
 from flask import current_app, url_for
 
 from .db_firestore import add_notification, get_config
 from .db_users import get_all_users, get_user_by_uid
+from .email_utils import email_button, email_details_table, render_branded_email, send_email as _send_email
 
 
 DEFAULT_ROLE_SETTINGS = {'admin': True, 'quartermaster': False}
@@ -32,30 +30,6 @@ def _reviewer_recipients():
         if enabled_roles.get(role) and user.get('email') and user.get('id'):
             recipients.append(user)
     return recipients
-
-
-def _send_email(recipients, subject, text, html_body):
-    recipients = sorted({str(email).strip() for email in recipients if email and str(email).strip()})
-    if not recipients:
-        return
-    smtp_user = os.getenv('SMTP_USER')
-    smtp_password = os.getenv('SMTP_PASSWORD')
-    if not smtp_user or not smtp_password:
-        raise RuntimeError('SMTP credentials not configured')
-
-    message = EmailMessage()
-    message['Subject'] = subject
-    message['From'] = os.getenv('FROM_EMAIL', smtp_user)
-    message['To'] = ', '.join(recipients)
-    message.set_content(text)
-    message.add_alternative(html_body, subtype='html')
-
-    host = os.getenv('SMTP_HOST', 'smtp.gmail.com')
-    port = int(os.getenv('SMTP_PORT', '587'))
-    with smtplib.SMTP(host, port, timeout=15) as server:
-        server.starttls()
-        server.login(smtp_user, smtp_password)
-        server.send_message(message)
 
 
 def notify_new_loan_request(request_data, item):
@@ -99,8 +73,21 @@ def notify_new_loan_request(request_data, item):
         f"Kontakt: {request_data.get('kontakt') or 'brak'}\n\n"
         f"Rozpatrz prośbę: {request_url}"
     )
-    escaped = html.escape(text).replace('\n', '<br>')
-    html_body = f'<html><body><p>{escaped}</p><p><a href="{html.escape(request_url, quote=True)}">Przejdź do prośby</a></p></body></html>'
+    html_body = render_branded_email(
+        'Nowa prośba o wypożyczenie',
+        (
+            f'<p><strong>{html.escape(requester_name)}</strong> prosi o wypożyczenie sprzętu:</p>'
+            + email_details_table([
+                ('Sprzęt', f'{item_label} ({request_data.get("item_id")})'),
+                ('Osoba wypożyczająca', request_data.get('przez_kogo') or 'Nie podano'),
+                ('Termin', f'{request_data.get("od_kiedy")} – {request_data.get("do_kiedy")}'),
+                ('E-mail zgłaszającego', request_data.get('requester_email') or 'Nie podano'),
+                ('Kontakt', request_data.get('kontakt') or 'Nie podano'),
+            ])
+            + email_button('Rozpatrz prośbę', request_url)
+        ),
+        preheader=f'{requester_name} prosi o wypożyczenie: {item_label}.',
+    )
     _send_email(addresses, 'Nowa prośba o wypożyczenie sprzętu', text, html_body)
 
 
@@ -151,6 +138,27 @@ def notify_loan_request_decision(request_data, item):
         f"Informacja od rozpatrującego: {rationale or 'Nie podano dodatkowej informacji.'}\n\n"
         f"Zaloguj się, aby zobaczyć powiadomienie: {login_url}"
     )
-    escaped = html.escape(text).replace('\n', '<br>')
-    html_body = f'<html><body><p>{escaped}</p><p><a href="{html.escape(login_url, quote=True)}">Zaloguj się i zobacz powiadomienie</a></p></body></html>'
+    result_color = '#176b53' if approved else '#a33b2f'
+    rationale_html = (
+        f'<div style="padding:14px 16px;margin:20px 0;background-color:#f7f9f8;'
+        f'border-left:4px solid {result_color};border-radius:4px;">'
+        f'<strong>Informacja od rozpatrującego</strong><br>{html.escape(rationale)}</div>'
+        if rationale
+        else '<p style="color:#66736d;">Nie podano dodatkowej informacji.</p>'
+    )
+    html_body = render_branded_email(
+        f'Prośba o wypożyczenie została {verdict}',
+        (
+            '<p>Twoja prośba została rozpatrzona. Oto szczegóły decyzji:</p>'
+            + email_details_table([
+                ('Werdykt', verdict.capitalize()),
+                ('Sprzęt', f'{item_label} ({request_data.get("item_id")})'),
+                ('Osoba wypożyczająca', request_data.get('przez_kogo') or 'Nie podano'),
+                ('Termin', f'{request_data.get("od_kiedy")} – {request_data.get("do_kiedy")}'),
+            ])
+            + rationale_html
+            + email_button('Zaloguj się i zobacz powiadomienie', login_url)
+        ),
+        preheader=message,
+    )
     _send_email([recipient_email], f'Prośba o wypożyczenie została {verdict}', text, html_body)

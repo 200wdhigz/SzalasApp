@@ -4,10 +4,12 @@ from firebase_admin import auth as firebase_auth
 import secrets
 import string
 import os
+import html
 from datetime import datetime, timedelta
 from time import perf_counter, time
 
 from .auth import admin_required, quartermaster_required, rotate_pin_if_due
+from .email_utils import email_button, render_branded_email, send_email
 from .db_firestore import (
     get_all_logs, add_log, restore_item, get_config, update_config
 )
@@ -151,6 +153,9 @@ def users_list():
 def user_new():
     """Rejestruje nowego użytkownika."""
     if request.method == 'POST':
+        if not validate_csrf_token():
+            return redirect(url_for('admin.users_list'))
+
         email = request.form.get('email', '').strip()
         password = request.form.get('password', '').strip()
         first_name = request.form.get('first_name', '').strip()
@@ -179,16 +184,54 @@ def user_new():
             # Utwórz dokument użytkownika w Firestore
             create_user(fb_user.uid, email, is_admin=is_admin, role=role, active=True,
                        first_name=first_name or None, last_name=last_name or None)
-
-            flash(f'Użytkownik {email} został pomyślnie utworzony.', 'success')
-            return redirect(url_for('admin.users_list'))
-        
         except firebase_auth.EmailAlreadyExistsError:
             flash('Użytkownik z tym adresem email już istnieje.', 'danger')
+            return render_template('admin/user_new.html')
         except Exception as e:
             flash(f'Wystąpił błąd podczas tworzenia użytkownika: {str(e)}', 'danger')
-        
-        return render_template('admin/user_new.html')
+            return render_template('admin/user_new.html')
+
+        try:
+            reset_link = firebase_auth.generate_password_reset_link(email)
+            display_name = ' '.join(part for part in (first_name, last_name) if part) or email
+            safe_name = html.escape(display_name)
+            base_url = os.getenv('BASE_URL', 'http://localhost:5000').rstrip('/')
+            login_url = f'{base_url}/login'
+            welcome_html = (
+                f'<p>Cześć {safe_name},</p>'
+                '<p>Administrator utworzył dla Ciebie konto w SzałasApp.</p>'
+                '<p>Ustaw własne hasło, klikając przycisk poniżej. Link działa przez ograniczony czas.</p>'
+                + email_button('Ustaw własne hasło', reset_link)
+                + '<p style="font-size:13px;color:#66736d;">Jeśli przycisk nie działa, skopiuj ten adres do przeglądarki:<br>'
+                f'<a href="{html.escape(reset_link, quote=True)}" style="color:#176b53;word-break:break-all;">'
+                f'{html.escape(reset_link)}</a></p>'
+                + '<p>Do aplikacji możesz przejść tutaj: '
+                f'<a href="{html.escape(login_url, quote=True)}" style="color:#176b53;">Zaloguj się</a>.</p>'
+            )
+            send_email(
+                [email],
+                'Konto w SzałasApp zostało utworzone',
+                (
+                    f'Cześć {display_name},\n\n'
+                    'Administrator utworzył dla Ciebie konto w SzałasApp.\n'
+                    f'Ustaw własne hasło za pomocą tego linku (ważnego przez ograniczony czas):\n{reset_link}\n\n'
+                    f'Adres logowania: {login_url}\n'
+                ),
+                render_branded_email(
+                    'Witamy w SzałasApp',
+                    welcome_html,
+                    preheader='Twoje konto zostało utworzone. Ustaw własne hasło.',
+                ),
+            )
+        except Exception:
+            current_app.logger.exception('Konto %s utworzono, ale nie udało się wysłać maila powitalnego.', email)
+            flash(
+                f'Użytkownik {email} został utworzony, ale nie udało się wysłać wiadomości z instrukcją ustawienia hasła.',
+                'warning',
+            )
+        else:
+            flash(f'Użytkownik {email} został utworzony. Wysłano wiadomość z instrukcją ustawienia hasła.', 'success')
+        return redirect(url_for('admin.users_list'))
     
     return render_template('admin/user_new.html')
 
@@ -686,26 +729,6 @@ def user_reset_password(user_id):
 
 def send_password_reset_email(email, new_password):
     """Wysyła email z nowym hasłem do użytkownika."""
-    import smtplib
-    from email.mime.text import MIMEText
-    from email.mime.multipart import MIMEMultipart
-
-    smtp_host = os.getenv('SMTP_HOST', 'smtp.gmail.com')
-    smtp_port = int(os.getenv('SMTP_PORT', '587'))
-    smtp_user = os.getenv('SMTP_USER')
-    smtp_password = os.getenv('SMTP_PASSWORD')
-    from_email = os.getenv('FROM_EMAIL', smtp_user)
-
-    if not smtp_user or not smtp_password:
-        raise Exception('SMTP credentials not configured')
-
-    # Twórz wiadomość
-    msg = MIMEMultipart('alternative')
-    msg['Subject'] = 'Twoje hasło zostało zresetowane - Panel Kwatermistrza'
-    msg['From'] = from_email
-    msg['To'] = email
-
-    # Tekst wiadomości
     text = f"""
 Witaj,
 
@@ -721,36 +744,28 @@ Pozdrawiamy,
 Panel Kwatermistrza
 """
 
-    html = f"""
-<html>
-<head></head>
-<body>
-    <h2>Twoje hasło zostało zresetowane</h2>
-    <p>Witaj,</p>
-    <p>Twoje hasło do <strong>Panelu Kwatermistrza</strong> zostało zresetowane przez administratora.</p>
-    <div style="background-color: #f0f0f0; padding: 15px; margin: 20px 0; border-left: 4px solid #007bff;">
-        <strong>Twoje nowe hasło:</strong><br>
-        <code style="font-size: 16px; color: #d63384;">{new_password}</code>
-    </div>
-    <p><strong>Zalecamy zmianę tego hasła po zalogowaniu w ustawieniach konta.</strong></p>
-    <p>Aby się zalogować, kliknij tutaj: <a href="{os.getenv('BASE_URL', 'http://localhost:5000')}/login">Zaloguj się</a></p>
-    <hr>
-    <p style="color: #666; font-size: 12px;">Pozdrawiamy,<br>Panel Kwatermistrza</p>
-</body>
-</html>
-"""
-
-    part1 = MIMEText(text, 'plain')
-    part2 = MIMEText(html, 'html')
-
-    msg.attach(part1)
-    msg.attach(part2)
-
-    # Wyślij email
-    with smtplib.SMTP(smtp_host, smtp_port) as server:
-        server.starttls()
-        server.login(smtp_user, smtp_password)
-        server.send_message(msg)
+    login_url = f"{os.getenv('BASE_URL', 'http://localhost:5000').rstrip('/')}/login"
+    password_html = (
+        '<p>Witaj,</p>'
+        '<p>Twoje hasło do <strong>Panelu Kwatermistrza</strong> zostało zresetowane przez administratora.</p>'
+        '<div style="padding:16px 18px;margin:20px 0;background-color:#f2f5f3;'
+        'border-left:4px solid #176b53;border-radius:4px;">'
+        '<strong>Twoje nowe hasło:</strong><br>'
+        f'<code style="display:inline-block;margin-top:6px;font-size:17px;color:#174c3b;">{html.escape(new_password)}</code>'
+        '</div>'
+        '<p><strong>Zalecamy zmianę hasła po zalogowaniu w ustawieniach konta.</strong></p>'
+        + email_button('Przejdź do logowania', login_url)
+    )
+    send_email(
+        [email],
+        'Twoje hasło zostało zresetowane - Panel Kwatermistrza',
+        text,
+        render_branded_email(
+            'Hasło zostało zresetowane',
+            password_html,
+            preheader='Administrator zresetował hasło do Twojego konta.',
+        ),
+    )
 
 
 @admin_bp.route('/users/sync', methods=['POST'])

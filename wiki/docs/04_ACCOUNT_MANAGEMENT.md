@@ -153,6 +153,16 @@ FROM_EMAIL=noreply@yourapp.com    # Optional sender address
 
 ---
 
+### 5. 📩 Account creation email and self-service password reset
+
+When an administrator creates an account, the user receives an email with a Firebase password setup link and the login address. The account remains created if email delivery fails; the administrator sees a warning and the failure is recorded in the application log.
+
+Users who cannot sign in can use **„Nie pamiętasz hasła? Zresetuj je”** on the login page. If the account exists and is active, a one-time Firebase password reset link is sent to its email. The response is the same for known and unknown addresses to avoid disclosing which accounts exist.
+
+Both features require the existing SMTP settings (`SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, and optionally `FROM_EMAIL`). The password itself is not included in the account creation email.
+
+---
+
 ## Technical Implementation
 
 ### Modified Files
