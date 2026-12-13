@@ -1,0 +1,50 @@
+{% extends 'base.html' %}
+
+{% block content %}
+<div class="container mt-4">
+    <h2 class="mb-4">Prośba o wypożyczenie: {{ item.nazwa or item.typ or item.id }}</h2>
+    <div class="card shadow">
+        <div class="card-body">
+            <p class="text-muted">Twoją prośbę rozpatrzy administrator. Wypożyczenie zostanie utworzone dopiero po akceptacji.</p>
+            <form method="POST">
+                <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+                <div class="row g-3">
+                    <div class="col-md-6">
+                        <label for="przez_kogo" class="form-label">Osoba wypożyczająca</label>
+                        <input type="text" name="przez_kogo" id="przez_kogo" class="form-control" value="{{ requester_name }}" readonly required>
+                        <div class="form-text">Dane pobrano z zalogowanego konta.</div>
+                    </div>
+                    <div class="col-md-6">
+                        <label for="kontakt" class="form-label">Adres e-mail</label>
+                        <input type="email" name="kontakt" id="kontakt" class="form-control"
+                               value="{{ requester_email }}" readonly required>
+                        <div class="form-text">Adres pobrano z zalogowanego konta i nie można go zmienić.</div>
+                    </div>
+                    <div class="col-md-6">
+                        <label for="od_kiedy" class="form-label">Od kiedy</label>
+                        <input type="date" name="od_kiedy" id="od_kiedy" class="form-control"
+                               value="{{ form_data.od_kiedy }}" required>
+                    </div>
+                    <div class="col-md-6">
+                        <label for="do_kiedy" class="form-label">Do kiedy</label>
+                        <input type="date" name="do_kiedy" id="do_kiedy"
+                               class="form-control{% if date_error %} is-invalid{% endif %}"
+                               value="{{ form_data.do_kiedy }}" required>
+                        {% if date_error %}
+                            <div class="invalid-feedback d-block">{{ date_error }}</div>
+                        {% endif %}
+                    </div>
+                    <div class="col-12">
+                        <label for="uwagi" class="form-label">Dodatkowe informacje (opcjonalnie)</label>
+                        <textarea name="uwagi" id="uwagi" class="form-control" rows="3" maxlength="1000">{{ form_data.uwagi }}</textarea>
+                    </div>
+                </div>
+                <div class="mt-4">
+                    <button type="submit" class="btn btn-primary" {% if not requester_email %}disabled{% endif %}>Wyślij prośbę</button>
+                    <a href="{{ url_for('views.sprzet_card', sprzet_id=item.id) }}" class="btn btn-secondary">Anuluj</a>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+{% endblock %}

@@ -858,6 +858,10 @@ def settings():
              return redirect(url_for('admin.settings'))
 
         update_data = {'pin_auto_rotate': auto_rotate}
+        update_data['loan_request_notify_roles'] = {
+            'admin': request.form.get('loan_request_notify_admin') == 'on',
+            'quartermaster': request.form.get('loan_request_notify_quartermaster') == 'on',
+        }
 
         # Validate photo settings
         try:
@@ -944,5 +948,19 @@ def settings():
     config = get_config()
     owners = get_list_setting('owners')
     magazyny_names = get_list_setting('magazyny_names')
-    return render_template('admin/settings.html', config=config, owners=owners, magazyny_names=magazyny_names)
+    role_notifications = config.get('loan_request_notify_roles')
+    if not isinstance(role_notifications, dict):
+        role_notifications = {'admin': True, 'quartermaster': False}
+    else:
+        role_notifications = {
+            'admin': bool(role_notifications.get('admin', True)),
+            'quartermaster': bool(role_notifications.get('quartermaster', False)),
+        }
+    return render_template(
+        'admin/settings.html',
+        config=config,
+        owners=owners,
+        magazyny_names=magazyny_names,
+        role_notifications=role_notifications,
+    )
 

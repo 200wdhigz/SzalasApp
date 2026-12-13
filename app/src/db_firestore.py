@@ -1,4 +1,5 @@
 import re
+from datetime import date, datetime
 from urllib.parse import urlparse, unquote
 
 from . import get_firestore_client
@@ -8,6 +9,8 @@ COLLECTION_SPRZET = 'sprzet'
 COLLECTION_USTERKI = 'usterki'
 COLLECTION_LOGS = 'logs'
 COLLECTION_WYPOZYCZENIA = 'wypozyczenia'
+COLLECTION_LOAN_REQUESTS = 'loan_requests'
+COLLECTION_NOTIFICATIONS = 'notifications'
 COLLECTION_ACHIEVEMENTS = 'achievements'
 COLLECTION_QR_ASSIGNMENTS = 'qr_assignments'
 MAX_RENAME_ACTIVE_LOANS = 498
@@ -20,6 +23,22 @@ class LoanAlreadyActive(Exception):
 
 class LoanItemUnavailable(Exception):
     """Raised when equipment cannot be borrowed."""
+
+
+class LoanRequestConflict(Exception):
+    """Raised when a loan request cannot be approved because its dates overlap."""
+
+    def __init__(self, message, conflicting_record=None):
+        super().__init__(message)
+        self.conflicting_record = conflicting_record or {}
+
+
+class LoanRequestAlreadyReviewed(Exception):
+    """Raised when a loan request has already been reviewed."""
+
+
+class LoanRequestNotFound(Exception):
+    """Raised when a loan request does not exist."""
 
 
 class SprzetRenameError(Exception):
@@ -732,6 +751,117 @@ def _next_loan_sync(item_data):
     return sync_data
 
 
+def _as_loan_date(value):
+    if isinstance(value, datetime):
+        if value.tzinfo is not None:
+            value = value.astimezone(_warsaw_now().tzinfo)
+        return value.date()
+    if isinstance(value, date):
+        return value
+    if isinstance(value, str) and value.strip():
+        try:
+            return date.fromisoformat(value.strip()[:10])
+        except ValueError:
+            return None
+    return None
+
+
+def _loan_ranges_overlap(start, end, existing):
+    existing_start = _as_loan_date(existing.get('od_kiedy'))
+    if existing_start is None:
+        existing_start = _as_loan_date(existing.get('timestamp'))
+    existing_end = _as_loan_date(existing.get('do_kiedy'))
+    return (
+        (existing_end is None or start <= existing_end)
+        and (end is None or existing_start is None or end >= existing_start)
+    )
+
+
+def find_loan_request_conflict(request_data, loan_records, prior_requests, start=None, end=None):
+    """Returns the earliest active loan or approved request that overlaps this request."""
+    start = start or _as_loan_date(request_data.get('od_kiedy'))
+    end = end or _as_loan_date(request_data.get('do_kiedy'))
+    if start is None or end is None:
+        return None
+
+    item_id = str(request_data.get('item_id') or '')
+    active_loan_ids = {
+        str(loan.get('id'))
+        for loan in loan_records
+        if (
+            loan.get('status') == 'active'
+            and str(loan.get('item_id') or '') == item_id
+            and loan.get('id')
+        )
+    }
+    conflicting_loans = []
+    for loan in loan_records:
+        if (
+            loan.get('status') != 'active'
+            or str(loan.get('item_id') or '') != item_id
+            or not _loan_ranges_overlap(start, end, loan)
+        ):
+            continue
+        conflict = dict(loan)
+        conflict['record_type'] = 'loan'
+        conflict_start = (
+            _as_loan_date(loan.get('od_kiedy'))
+            or _as_loan_date(loan.get('timestamp'))
+            or date.max
+        )
+        conflicting_loans.append((conflict_start, str(loan.get('id') or ''), conflict))
+    if conflicting_loans:
+        return min(conflicting_loans, key=lambda match: (match[0], match[1]))[2]
+
+    conflicting_requests = []
+    request_id = str(request_data.get('id') or '')
+    for prior in prior_requests:
+        if (
+            prior.get('status') != 'approved'
+            or str(prior.get('item_id') or '') != item_id
+            or str(prior.get('id') or '') == request_id
+        ):
+            continue
+        prior_loan_id = prior.get('loan_id')
+        if prior_loan_id and str(prior_loan_id) not in active_loan_ids:
+            continue
+        if not _loan_ranges_overlap(start, end, prior):
+            continue
+        conflict = dict(prior)
+        conflict['record_type'] = 'request'
+        conflict_start = _as_loan_date(prior.get('od_kiedy')) or date.max
+        conflicting_requests.append((conflict_start, str(prior.get('id') or ''), conflict))
+    if conflicting_requests:
+        return min(conflicting_requests, key=lambda match: (match[0], match[1]))[2]
+    return None
+
+
+def is_loan_current(loan, reference_date=None):
+    today = reference_date or _warsaw_now().date()
+    start, end = _as_loan_date(loan.get('od_kiedy')), _as_loan_date(loan.get('do_kiedy'))
+    if start is None:
+        start = _as_loan_date(loan.get('timestamp'))
+    return (start is None or start <= today) and (end is None or today <= end)
+
+
+def is_loan_scheduled(loan, reference_date=None):
+    today = reference_date or _warsaw_now().date()
+    start = _as_loan_date(loan.get('od_kiedy'))
+    return start is not None and start > today
+
+
+def _validate_loan_range(start_value, end_value, end_required=False):
+    start = _as_loan_date(start_value)
+    end = _as_loan_date(end_value)
+    if start is None or (end_required and end is None):
+        raise LoanItemUnavailable('Podaj prawidłowe daty początku i końca wypożyczenia.')
+    if end_value and end is None:
+        raise LoanItemUnavailable('Podaj prawidłową datę końca wypożyczenia.')
+    if end and start > end:
+        raise LoanItemUnavailable('Data początku wypożyczenia nie może być późniejsza niż data końca.')
+    return start, end
+
+
 def begin_sprzet_id_rename(old_id, new_id, overrides=None):
     """Atomowo tworzy nowe ID, blokuje stare i przenosi aktywne wypożyczenia."""
     old_id = str(old_id or '').strip()
@@ -750,6 +880,9 @@ def begin_sprzet_id_rename(old_id, new_id, overrides=None):
     )
     old_loans_query = loan_collection.where(filter=firestore.FieldFilter('item_id', '==', old_id))
     new_loans_query = loan_collection.where(filter=firestore.FieldFilter('item_id', '==', new_id))
+    item_requests_query = db.collection(COLLECTION_LOAN_REQUESTS).where(
+        filter=firestore.FieldFilter('item_id', '==', old_id)
+    )
     overrides = dict(overrides or {})
     transaction = db.transaction()
 
@@ -761,10 +894,13 @@ def begin_sprzet_id_rename(old_id, new_id, overrides=None):
         old_assignment_snapshots = list(old_assignments_query.get(transaction=tx))
         old_loans = list(old_loans_query.get(transaction=tx))
         new_loans = list(new_loans_query.get(transaction=tx))
+        item_requests = list(item_requests_query.get(transaction=tx))
         if not old_snapshot.exists:
             raise SprzetRenameConflict(f'Nie znaleziono sprzętu o ID {old_id}.')
 
         old_data = old_snapshot.to_dict() or {}
+        if any((request.to_dict() or {}).get('status') == 'pending' for request in item_requests):
+            raise SprzetRenameInProgress('Nie można zmienić ID sprzętu z nierozpatrzonymi prośbami o wypożyczenie.')
         if new_qr_snapshot is not None and new_qr_snapshot.exists:
             owner = str((new_qr_snapshot.to_dict() or {}).get('item_id') or '').strip()
             if owner and owner not in (old_id, new_id):
@@ -869,12 +1005,18 @@ def complete_sprzet_id_rename(old_id, new_id):
 
 
 def add_loan(data):
-    """Dodaje wypożyczenie, jeśli przedmiot nie ma aktywnego wypożyczenia."""
+    """Dodaje wypożyczenie, jeśli jego termin nie koliduje z aktywnym wypożyczeniem."""
     payload = dict(data or {})
     item_id = str(payload.get('item_id') or '').strip()
     if not item_id:
         raise LoanItemUnavailable('Brak identyfikatora sprzętu.')
+    start, end = _validate_loan_range(
+        payload.get('od_kiedy') or _warsaw_now().date().isoformat(),
+        payload.get('do_kiedy'),
+    )
     payload['item_id'] = item_id
+    payload['od_kiedy'] = start.isoformat()
+    payload['do_kiedy'] = end.isoformat() if end else None
     payload.pop('_loan_sync', None)
     payload['status'] = 'active'
     payload['timestamp'] = _warsaw_now()
@@ -900,8 +1042,12 @@ def add_loan(data):
         if isinstance(sync_data, dict) and (sync_data.get('renamed_to') or sync_data.get('rename_in_progress')):
             raise LoanItemUnavailable('Identyfikator sprzętu jest zmieniany.')
 
-        active_loans = item_loans.get(transaction=tx)
-        if any((loan.to_dict() or {}).get('status') == 'active' for loan in active_loans):
+        existing_loans = item_loans.get(transaction=tx)
+        if any(
+            (loan_data := (loan.to_dict() or {})).get('status') == 'active'
+            and _loan_ranges_overlap(start, end, loan_data)
+            for loan in existing_loans
+        ):
             raise LoanAlreadyActive('Sprzęt ma już aktywne wypożyczenie.')
 
         tx.set(item_ref, {'_loan_sync': _next_loan_sync(item_data)}, merge=True)
@@ -909,6 +1055,297 @@ def add_loan(data):
         return loan_ref.id
 
     return create_loan(transaction)
+
+
+def submit_loan_request(data):
+    """Tworzy oczekujące żądanie wypożyczenia."""
+    payload = dict(data or {})
+    item_id = str(payload.get('item_id') or '').strip()
+    requester_id = str(payload.get('requester_id') or '').strip()
+    if not item_id or not requester_id:
+        raise LoanItemUnavailable('Brakuje sprzętu lub zalogowanego wnioskodawcy.')
+    start, end = _validate_loan_range(
+        payload.get('od_kiedy'),
+        payload.get('do_kiedy'),
+        end_required=True,
+    )
+    borrower = str(payload.get('przez_kogo') or '').strip()
+    if not borrower:
+        raise LoanItemUnavailable('Podaj osobę, która chce wypożyczyć sprzęt.')
+    if len(borrower) > 160 or len(str(payload.get('kontakt') or '')) > 160 or len(str(payload.get('uwagi') or '')) > 1000:
+        raise LoanItemUnavailable('Dane prośby przekraczają dozwoloną długość.')
+
+    payload.update({
+        'item_id': item_id,
+        'requester_id': requester_id,
+        'od_kiedy': start.isoformat(),
+        'do_kiedy': end.isoformat(),
+        'przez_kogo': borrower,
+        'status': 'pending',
+        'created_at': _warsaw_now(),
+    })
+    db = get_firestore_client()
+    request_ref = db.collection(COLLECTION_LOAN_REQUESTS).document()
+    log_ref = db.collection(COLLECTION_LOGS).document()
+    item_ref = db.collection(COLLECTION_SPRZET).document(item_id)
+    transaction = db.transaction()
+
+    @firestore.transactional
+    def create_request(tx):
+        item_snapshot = next(iter(tx.get(item_ref)))
+        if not item_snapshot.exists:
+            raise LoanItemUnavailable('Sprzęt nie istnieje.')
+        item_data = item_snapshot.to_dict() or {}
+        if not item_data.get('category') or item_data.get('category') == CATEGORIES['MAGAZYN']:
+            raise LoanItemUnavailable('Tego sprzętu nie można wypożyczyć.')
+        sync_data = item_data.get('_loan_sync')
+        if isinstance(sync_data, dict) and (sync_data.get('renamed_to') or sync_data.get('rename_in_progress')):
+            raise LoanItemUnavailable('Identyfikator sprzętu jest zmieniany.')
+        tx.set(item_ref, {'_loan_sync': _next_loan_sync(item_data)}, merge=True)
+        tx.create(request_ref, payload)
+        tx.create(log_ref, {
+            'user_id': requester_id,
+            'action': 'loan_request',
+            'target_type': 'loan_request',
+            'target_id': request_ref.id,
+            'details': _sanitize_log_payload({'item_id': item_id}),
+            'before': None,
+            'after': _sanitize_log_payload(payload),
+            'timestamp': _warsaw_now(),
+        })
+        return request_ref.id
+
+    return create_request(transaction)
+
+
+def get_loan_request(request_id):
+    db = get_firestore_client()
+    return _get_doc_data(db.collection(COLLECTION_LOAN_REQUESTS).document(str(request_id)).get())
+
+
+def get_loan_requests(status=None):
+    db = get_firestore_client()
+    query = db.collection(COLLECTION_LOAN_REQUESTS)
+    if status:
+        query = query.where(filter=firestore.FieldFilter('status', '==', status))
+    requests = [_get_doc_data(doc) for doc in query.stream()]
+    return sorted(requests, key=lambda request: str(request.get('created_at') or ''), reverse=True)
+
+
+def review_loan_request(request_id, decision, reviewer_id, rationale=''):
+    """Rozstrzyga żądanie raz; akceptacja atomowo rezerwuje sprzęt i tworzy wypożyczenie."""
+    if decision not in ('approved', 'rejected'):
+        raise ValueError('Nieprawidłowy werdykt dla żądania wypożyczenia.')
+
+    db = get_firestore_client()
+    request_ref = db.collection(COLLECTION_LOAN_REQUESTS).document(str(request_id))
+    log_ref = db.collection(COLLECTION_LOGS).document()
+    transaction = db.transaction()
+
+    @firestore.transactional
+    def review(tx):
+        request_snapshot = next(iter(tx.get(request_ref)))
+        if not request_snapshot.exists:
+            raise LoanRequestNotFound('Nie znaleziono żądania wypożyczenia.')
+        request_data = request_snapshot.to_dict() or {}
+        if request_data.get('status') != 'pending':
+            raise LoanRequestAlreadyReviewed('To żądanie zostało już rozpatrzone.')
+
+        updated = {
+            'status': decision,
+            'reviewed_by': reviewer_id,
+            'reviewed_at': _warsaw_now(),
+            'rationale': str(rationale or '').strip(),
+        }
+
+        if decision == 'approved':
+            item_id = str(request_data.get('item_id') or '').strip()
+            start, end = _validate_loan_range(
+                request_data.get('od_kiedy'),
+                request_data.get('do_kiedy'),
+                end_required=True,
+            )
+            item_ref = db.collection(COLLECTION_SPRZET).document(item_id)
+            item_snapshot = next(iter(tx.get(item_ref)))
+            if not item_snapshot.exists:
+                raise LoanItemUnavailable('Sprzęt z żądania już nie istnieje.')
+            item_data = item_snapshot.to_dict() or {}
+            if not item_data.get('category') or item_data.get('category') == CATEGORIES['MAGAZYN']:
+                raise LoanItemUnavailable('Tego sprzętu nie można wypożyczyć.')
+            sync_data = item_data.get('_loan_sync')
+            if isinstance(sync_data, dict) and (sync_data.get('renamed_to') or sync_data.get('rename_in_progress')):
+                raise LoanItemUnavailable('Identyfikator sprzętu jest zmieniany.')
+
+            item_loans = db.collection(COLLECTION_WYPOZYCZENIA).where(
+                filter=firestore.FieldFilter('item_id', '==', item_id)
+            )
+            loan_snapshots = list(item_loans.get(transaction=tx))
+            prior_requests = db.collection(COLLECTION_LOAN_REQUESTS).where(
+                filter=firestore.FieldFilter('item_id', '==', item_id)
+            )
+            prior_snapshots = list(prior_requests.get(transaction=tx))
+            loan_records = [
+                {**(snapshot.to_dict() or {}), 'id': snapshot.id}
+                for snapshot in loan_snapshots
+            ]
+            prior_records = [
+                {**(snapshot.to_dict() or {}), 'id': snapshot.id}
+                for snapshot in prior_snapshots
+            ]
+            conflict = find_loan_request_conflict(
+                request_data,
+                loan_records,
+                prior_records,
+                start=start,
+                end=end,
+            )
+            if conflict:
+                message = (
+                    'Termin koliduje z istniejącym wypożyczeniem.'
+                    if conflict['record_type'] == 'loan'
+                    else 'Termin koliduje z wcześniej zaakceptowanym żądaniem.'
+                )
+                raise LoanRequestConflict(message, conflict)
+
+            loan_ref = db.collection(COLLECTION_WYPOZYCZENIA).document()
+            loan_data = {
+                'item_id': item_id,
+                'od_kiedy': start.isoformat(),
+                'do_kiedy': end.isoformat(),
+                'przez_kogo': request_data.get('przez_kogo'),
+                'kontakt': (
+                    str(request_data.get('kontakt') or '').strip()
+                    or str(request_data.get('requester_email') or '').strip()
+                ),
+                'uwagi': request_data.get('uwagi'),
+                'added_by': reviewer_id,
+                'requested_by': request_data.get('requester_id'),
+                'loan_request_id': str(request_id),
+                'status': 'active',
+                'timestamp': _warsaw_now(),
+            }
+            tx.set(item_ref, {'_loan_sync': _next_loan_sync(item_data)}, merge=True)
+            tx.create(loan_ref, loan_data)
+            updated['loan_id'] = loan_ref.id
+
+        tx.update(request_ref, updated)
+        request_data.update(updated)
+        request_data['id'] = str(request_id)
+        tx.create(log_ref, {
+            'user_id': reviewer_id,
+            'action': f'loan_request_{decision}',
+            'target_type': 'loan_request',
+            'target_id': str(request_id),
+            'details': _sanitize_log_payload({
+                'item_id': request_data.get('item_id'),
+                'rationale': rationale,
+            }),
+            'before': _sanitize_log_payload(request_snapshot.to_dict() or {}),
+            'after': _sanitize_log_payload(request_data),
+            'timestamp': _warsaw_now(),
+        })
+        return request_data
+
+    return review(transaction)
+
+
+def add_notification(user_id, notification):
+    if not user_id:
+        raise ValueError('Powiadomienie wymaga odbiorcy.')
+    payload = dict(notification or {})
+    payload.update({
+        'recipient_id': str(user_id),
+        'read': False,
+        'created_at': _warsaw_now(),
+    })
+    ref = get_firestore_client().collection(COLLECTION_NOTIFICATIONS).document()
+    ref.set(payload)
+    payload['id'] = ref.id
+    return payload
+
+
+def get_notifications(user_id, unread_only=False, limit=20):
+    if not user_id:
+        return []
+    query = get_firestore_client().collection(COLLECTION_NOTIFICATIONS).where(
+        filter=firestore.FieldFilter('recipient_id', '==', str(user_id))
+    )
+    notifications = [_get_doc_data(doc) for doc in query.stream()]
+    if unread_only:
+        notifications = [item for item in notifications if not item.get('read')]
+    notifications.sort(key=lambda item: str(item.get('created_at') or ''), reverse=True)
+    return notifications[:max(1, int(limit))]
+
+
+def mark_notification_read(notification_id, user_id):
+    db = get_firestore_client()
+    ref = db.collection(COLLECTION_NOTIFICATIONS).document(str(notification_id))
+    transaction = db.transaction()
+
+    @firestore.transactional
+    def mark_read(tx):
+        snapshot = next(iter(tx.get(ref)))
+        if not snapshot.exists:
+            return False
+        notification = snapshot.to_dict() or {}
+        if notification.get('recipient_id') != str(user_id):
+            return False
+        if not notification.get('read'):
+            tx.update(ref, {'read': True, 'read_at': _warsaw_now()})
+        return True
+
+    return mark_read(transaction)
+
+
+def mark_loan_request_notifications_read(request_id, user_id=None):
+    """Marks reviewer alerts for one request as read, optionally for one recipient."""
+    db = get_firestore_client()
+    query = db.collection(COLLECTION_NOTIFICATIONS).where(
+        filter=firestore.FieldFilter('request_id', '==', str(request_id))
+    )
+    batch = db.batch()
+    now = _warsaw_now()
+    updated = 0
+    for snapshot in query.stream():
+        notification = snapshot.to_dict() or {}
+        if notification.get('type') != 'loan_request' or notification.get('read'):
+            continue
+        if user_id and notification.get('recipient_id') != str(user_id):
+            continue
+        batch.update(snapshot.reference, {'read': True, 'read_at': now})
+        updated += 1
+    if updated:
+        batch.commit()
+    return updated
+
+
+def mark_all_notifications_read(user_id):
+    """Marks every unread notification belonging to one user as read."""
+    if not user_id:
+        return 0
+    db = get_firestore_client()
+    query = db.collection(COLLECTION_NOTIFICATIONS).where(
+        filter=firestore.FieldFilter('recipient_id', '==', str(user_id))
+    )
+    batch = db.batch()
+    now = _warsaw_now()
+    updated = 0
+    pending = 0
+    for snapshot in query.stream():
+        notification = snapshot.to_dict() or {}
+        if notification.get('read'):
+            continue
+        batch.update(snapshot.reference, {'read': True, 'read_at': now})
+        updated += 1
+        pending += 1
+        if pending == 450:
+            batch.commit()
+            batch = db.batch()
+            pending = 0
+    if pending:
+        batch.commit()
+    return updated
+
 
 def get_active_loans():
     """Pobiera wszystkie aktywne wypożyczenia."""

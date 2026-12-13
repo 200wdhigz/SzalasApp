@@ -2,84 +2,196 @@
 
 {% block content %}
     <div class="container mt-4">
-        <div class="d-flex justify-content-between align-items-center mb-4">
-            <h2>{% if show_history %}Historia Wypożyczeń{% else %}Aktywne Wypożyczenia{% endif %}</h2>
-            <div>
-                {% if show_history %}
-                    <a href="{{ url_for('views.loans_list') }}" class="btn btn-outline-primary">Pokaż tylko aktywne</a>
-                {% else %}
-                    <a href="{{ url_for('views.loans_list', history=1) }}" class="btn btn-outline-secondary">Pokaż historię</a>
-                {% endif %}
-            </div>
-        </div>
+        <h2 class="mb-3">Zarządzanie wypożyczeniami</h2>
+        <ul class="nav nav-tabs mb-3" id="loan-management-tabs" role="tablist">
+            <li class="nav-item" role="presentation">
+                <button class="nav-link {% if active_tab == 'loans' %}active{% endif %}"
+                        id="loans-tab" data-bs-toggle="tab" data-bs-target="#loans-pane"
+                        data-tab-value="loans" type="button" role="tab"
+                        aria-controls="loans-pane" aria-selected="{{ 'true' if active_tab == 'loans' else 'false' }}">
+                    Wypożyczenia
+                </button>
+            </li>
+            <li class="nav-item" role="presentation">
+                <button class="nav-link {% if active_tab == 'requests' %}active{% endif %}"
+                        id="loan-requests-tab" data-bs-toggle="tab" data-bs-target="#loan-requests-pane"
+                        data-tab-value="requests" type="button" role="tab"
+                        aria-controls="loan-requests-pane" aria-selected="{{ 'true' if active_tab == 'requests' else 'false' }}">
+                    Prośby o wypożyczenie
+                </button>
+            </li>
+        </ul>
 
-        <div class="table-responsive">
-            <table class="table table-striped table-hover">
-                <thead class="table-dark">
-                <tr>
-                    <th>Przedmiot</th>
-                    <th>Przez kogo</th>
-                    <th>Kontakt</th>
-                    <th>Do kiedy</th>
-                    <th>Ewid.</th>
-                    <th>Status</th>
-                    <th>Akcje</th>
-                </tr>
-                </thead>
-                <tbody>
+        <div class="tab-content">
+            <section class="tab-pane fade {% if active_tab == 'loans' %}show active{% endif %}"
+                     id="loans-pane" role="tabpanel" aria-labelledby="loans-tab" tabindex="0">
+                <div class="d-flex justify-content-between align-items-center mb-4">
+                    <h3>{% if show_history %}Historia Wypożyczeń{% else %}Aktywne Wypożyczenia{% endif %}</h3>
+                    <div>
+                        {% if show_history %}
+                            <a href="{{ url_for('views.loans_list') }}" class="btn btn-outline-primary">Pokaż tylko aktywne</a>
+                        {% else %}
+                            <a href="{{ url_for('views.loans_list', history=1) }}" class="btn btn-outline-secondary">Pokaż historię</a>
+                        {% endif %}
+                    </div>
+                </div>
+
                 {% for loan in loans %}
-                    <tr {% if loan.status == 'returned' %}class="loan-returned"{% endif %}>
-                        <td>
-                            <a href="{{ url_for('views.sprzet_card', sprzet_id=loan.item_id) }}">
-                                [{{ loan.item.id }}] {{ loan.item.nazwa or loan.item.typ or '' }}
-                            </a>
-                        </td>
-                        <td>{{ loan.przez_kogo }}</td>
-                        <td>{{ loan.kontakt or 'N/A' }}</td>
-                        <td>{{ loan.do_kiedy or 'N/A' }}</td>
-                        <td>
-                            {% if loan.item and loan.item.oficjalna_ewidencja == 'Tak' %}
-                                <span class="badge text-bg-success" title="W oficjalnej ewidencji">Tak</span>
-                            {% else %}
-                                <span class="badge border text-body-secondary" title="Brak w oficjalnej ewidencji">Nie</span>
-                            {% endif %}
-                        </td>
-                        <td>
-                            {% if loan.status == 'active' %}
-                                <span class="badge bg-success">Aktywne</span>
-                            {% else %}
-                                <span class="badge bg-secondary">Zwrócone</span>
-                                <div class="small">Data zwrotu: {{ loan.return_timestamp }}</div>
-                            {% endif %}
-                        </td>
-                        <td>
-                            {% if loan.status == 'active' %}
-                                <form method="POST" action="{{ url_for('views.loan_return', loan_id=loan.id) }}"
-                                      style="display:inline;"
-                                      onsubmit="return confirm('Czy na pewno chcesz oznaczyć jako zwrócone?');">
-                                    <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
-                                    <button type="submit" class="btn btn-success btn-sm">Zwróć</button>
-                                </form>
-                            {% else %}
-                                {% if session.get('user_role') == 'admin' %}
+                    <article class="card shadow-sm mb-3{% if loan.status == 'returned' %} loan-returned{% endif %}" id="loan-{{ loan.id }}">
+                        <div class="card-header loan-card-header d-flex justify-content-between align-items-center gap-2">
+                            <strong class="loan-equipment-title">
+                                <a class="text-break" href="{{ url_for('views.sprzet_card', sprzet_id=loan.item_id) }}">
+                                    {% if loan.item %}[{{ loan.item.id }}] {{ loan.item.nazwa or loan.item.typ or '' }}{% else %}{{ loan.item_id }}{% endif %}
+                                </a>
+                            </strong>
+                            <div class="loan-status-badges d-flex flex-wrap gap-2 justify-content-end">
+                                {% if loan.status == 'active' %}
+                                    {% if loan.od_kiedy and loan.od_kiedy > today %}
+                                        <span class="badge text-bg-info">Zaplanowane</span>
+                                    {% else %}
+                                        <span class="badge text-bg-success">Aktywne</span>
+                                    {% endif %}
+                                {% else %}
+                                    <span class="badge text-bg-secondary">Zwrócone</span>
+                                {% endif %}
+                                {% if loan.item and loan.item.oficjalna_ewidencja == 'Tak' %}
+                                    <span class="badge text-bg-success" title="W oficjalnej ewidencji">Ewid.: Tak</span>
+                                {% else %}
+                                    <span class="badge border text-body-secondary" title="Brak w oficjalnej ewidencji">Ewid.: Nie</span>
+                                {% endif %}
+                            </div>
+                        </div>
+                        <div class="card-body">
+                            <div class="row g-2">
+                                <div class="col-md-6"><strong>Osoba wypożyczająca:</strong> {{ loan.przez_kogo }}</div>
+                                <div class="col-md-6"><strong>Kontakt:</strong> {{ loan.kontakt or 'N/A' }}</div>
+                                <div class="col-md-6"><strong>Od kiedy:</strong> {{ loan.od_kiedy or 'N/A' }}</div>
+                                <div class="col-md-6"><strong>Do kiedy:</strong> {{ loan.do_kiedy or 'N/A' }}</div>
+                                {% if loan.status == 'returned' %}
+                                    <div class="col-md-6"><strong>Data zwrotu:</strong> {{ loan.return_timestamp or 'N/A' }}</div>
+                                {% endif %}
+                            </div>
+                            <div class="mt-3">
+                                {% if loan.status == 'active' and (not loan.od_kiedy or loan.od_kiedy <= today) %}
+                                    <form method="POST" action="{{ url_for('views.loan_return', loan_id=loan.id) }}"
+                                          style="display:inline;"
+                                          onsubmit="return confirm('Czy na pewno chcesz oznaczyć jako zwrócone?');">
+                                        <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+                                        <button type="submit" class="btn btn-success btn-sm">Zwróć</button>
+                                    </form>
+                                {% elif loan.status == 'active' %}
+                                    <span class="text-muted">Zwrot dostępny od {{ loan.od_kiedy }}</span>
+                                {% elif session.get('user_role') == 'admin' %}
                                     <form method="POST" action="{{ url_for('views.loan_delete', loan_id=loan.id, history=1) }}"
                                           style="display:inline;"
                                           onsubmit="return confirm('Usunąć historyczne wypożyczenie? Tej operacji nie da się cofnąć.');">
                                         <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
                                         <button type="submit" class="btn btn-outline-danger btn-sm">Usuń</button>
                                     </form>
-                                {% else %}
-                                    -
                                 {% endif %}
-                            {% endif %}
-                        </td>
-                    </tr>
+                            </div>
+                        </div>
+                    </article>
+                {% else %}
+                    <p>Brak wypożyczeń do wyświetlenia.</p>
                 {% endfor %}
-                </tbody>
-            </table>
+            </section>
+
+            <section class="tab-pane fade {% if active_tab == 'requests' %}show active{% endif %}"
+                     id="loan-requests-pane" role="tabpanel" aria-labelledby="loan-requests-tab" tabindex="0">
+                <div class="d-flex justify-content-between align-items-center mb-4">
+                    <h3>{% if show_request_history %}Historia próśb o wypożyczenie{% else %}Oczekujące prośby o wypożyczenie{% endif %}</h3>
+                    {% if show_request_history %}
+                        <a href="{{ url_for('views.loans_list', tab='requests') }}" class="btn btn-outline-primary">Pokaż oczekujące</a>
+                    {% else %}
+                        <a href="{{ url_for('views.loans_list', tab='requests', request_history=1) }}" class="btn btn-outline-secondary">Pokaż historię</a>
+                    {% endif %}
+                </div>
+                {% include 'loan_requests.html' %}
+            </section>
         </div>
-        {% if not loans %}
-            <p>Brak wypożyczeń do wyświetlenia.</p>
-        {% endif %}
     </div>
+    <style>
+        @keyframes loan-request-highlight {
+            0%, 80% {
+                background-color: var(--bs-primary-bg-subtle);
+                box-shadow: 0 0 0 .25rem rgba(var(--bs-primary-rgb), .35);
+            }
+            100% {
+                background-color: var(--bs-card-bg);
+                box-shadow: 0 0 0 0 transparent;
+            }
+        }
+
+        .loan-request-highlight {
+            animation: loan-request-highlight 5s ease-out both;
+        }
+    </style>
+    <script>
+        document.addEventListener('DOMContentLoaded', function () {
+            const url = new URL(window.location.href);
+            const requestId = url.searchParams.get('request_id');
+            if (requestId) {
+                const requestCard = document.getElementById('request-' + requestId);
+                if (requestCard) requestCard.scrollIntoView({ block: 'center' });
+                url.searchParams.delete('request_id');
+                url.hash = '';
+                url.searchParams.delete('request_conflict_type');
+                url.searchParams.delete('request_conflict_id');
+                window.history.replaceState(window.history.state, '', url);
+            }
+
+            document.querySelectorAll('.loan-request-review-form').forEach(function (form) {
+                const rationale = form.querySelector('textarea[name="rationale"]');
+                const rejectButton = form.querySelector('button[name="decision"][value="rejected"]');
+                const confirmation = form.querySelector('.loan-request-rejection-confirmation');
+                const confirmButton = confirmation.querySelector('[data-confirm-rejection]');
+                const cancelButton = confirmation.querySelector('[data-cancel-rejection]');
+
+                function hideConfirmation() {
+                    confirmation.hidden = true;
+                    confirmation.setAttribute('aria-hidden', 'true');
+                }
+
+                form.addEventListener('submit', function (event) {
+                    if (
+                        event.submitter !== rejectButton
+                        || rationale.value.trim()
+                        || form.dataset.confirmRejectWithoutRationale === 'true'
+                    ) {
+                        return;
+                    }
+                    event.preventDefault();
+                    confirmation.hidden = false;
+                    confirmation.setAttribute('aria-hidden', 'false');
+                    confirmButton.focus();
+                });
+
+                confirmButton.addEventListener('click', function () {
+                    form.dataset.confirmRejectWithoutRationale = 'true';
+                    form.requestSubmit(rejectButton);
+                });
+
+                cancelButton.addEventListener('click', function () {
+                    hideConfirmation();
+                    rejectButton.focus();
+                });
+
+                rationale.addEventListener('input', function () {
+                    if (rationale.value.trim()) hideConfirmation();
+                });
+            });
+
+            document.querySelectorAll('#loan-management-tabs [data-bs-toggle="tab"]').forEach(function (tab) {
+                tab.addEventListener('shown.bs.tab', function (event) {
+                    document.querySelectorAll('.loan-request-highlight').forEach(function (card) {
+                        card.classList.remove('loan-request-highlight');
+                    });
+                    const url = new URL(window.location.href);
+                    url.searchParams.set('tab', event.target.dataset.tabValue);
+                    window.history.replaceState({}, '', url);
+                });
+            });
+        });
+    </script>
 {% endblock %}

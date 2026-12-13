@@ -123,6 +123,12 @@
                         <span class="badge text-bg-warning">Cofnięto dodanie</span>
                     {% elif log.action == 'loan' %}
                         <span class="badge text-bg-primary">Wypożyczenie</span>
+                    {% elif log.action == 'loan_request' %}
+                        <span class="badge text-bg-info">Prośba o wypożyczenie</span>
+                    {% elif log.action == 'loan_request_approved' %}
+                        <span class="badge text-bg-success">Prośba zaakceptowana</span>
+                    {% elif log.action == 'loan_request_rejected' %}
+                        <span class="badge text-bg-danger">Prośba odrzucona</span>
                     {% elif log.action == 'qr_assign' %}
                         <span class="badge text-bg-success">Przypisano QR</span>
                     {% elif log.action == 'qr_unassign' %}
@@ -142,13 +148,17 @@
                         <a href="{{ url_for('views.usterka_card', usterka_id=log.target_id) }}" class="fw-bold text-decoration-none">
                             {{ log.target_id }}
                         </a>
+                    {% elif log.target_type == 'loan_request' %}
+                        <a href="{{ url_for('views.loan_requests_list', _anchor='request-' ~ log.target_id) }}" class="fw-bold text-decoration-none">
+                            {{ log.target_id }}
+                        </a>
                     {% else %}
                         <span class="fw-bold">{{ log.target_id }}</span>
                     {% endif %}
                 </td>
                 {% endif %}
                 <td class="text-end">
-                    {% if IS_QUARTERMASTER and log.before and log.action not in ['restore', 'restore_delete'] %}
+                    {% if IS_QUARTERMASTER and log.before and log.target_type in ['sprzet', 'usterka'] and log.action not in ['restore', 'restore_delete'] %}
                         <form method="POST" action="{{ url_for('admin.log_restore', log_id=log.id) }}" style="display: inline;" 
                               onsubmit="return confirm('Czy na pewno chcesz cofnąć tę zmianę?');">
                             <input type="hidden" name="_csrf_token" value="{{ csrf_token }}">

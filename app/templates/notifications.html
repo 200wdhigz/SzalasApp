@@ -1,0 +1,138 @@
+{% extends 'base.html' %}
+
+{% block content %}
+<div class="container mt-4">
+    <div class="notifications-page-header d-flex flex-column flex-sm-row justify-content-between align-items-sm-center gap-2 mb-4">
+        <h2 class="mb-0">Powiadomienia</h2>
+        <button id="notifications-page-read-all" class="btn btn-outline-primary" type="button"
+                data-url="{{ url_for('views.notifications_mark_all_read') }}"
+                data-csrf-token="{{ csrf_token() }}"
+                {% if not has_unread_notifications %}disabled{% endif %}>
+            Oznacz wszystkie jako przeczytane
+        </button>
+    </div>
+    <div id="notifications-page-read-all-error" class="alert alert-danger d-none" role="alert"></div>
+    <div class="notification-history">
+        {% for notification in notifications %}
+            <article class="card shadow-sm mb-3 notification-row{% if not notification.read %} border-primary{% endif %}">
+                <div class="notification-card-header card-header d-flex justify-content-between align-items-center gap-2">
+                    <strong>{{ notification.title }}</strong>
+                    {% if not notification.read %}
+                        <span class="notification-unread-badge badge text-bg-primary">Nowe</span>
+                    {% endif %}
+                </div>
+                <div class="card-body">
+                    <p class="mb-1" style="white-space: pre-line;">{{ notification.message }}</p>
+                    <small class="text-muted">{{ notification.created_at }}</small>
+                    <div class="notification-actions d-flex flex-wrap gap-2 mt-3">
+                        {% if notification.link %}
+                            <a class="btn btn-sm btn-outline-primary" href="{{ notification.link }}">Przejdź</a>
+                        {% endif %}
+                        {% if not notification.read %}
+                            <form class="notification-read-form" method="POST" action="{{ url_for('views.notification_mark_read', notification_id=notification.id) }}">
+                                <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+                                <button class="btn btn-sm btn-outline-secondary" type="submit">Oznacz jako przeczytane</button>
+                                <div class="notification-read-error small text-danger" role="alert"></div>
+                            </form>
+                        {% endif %}
+                    </div>
+                </div>
+            </article>
+        {% else %}
+            <div class="alert alert-info">Nie masz jeszcze powiadomień.</div>
+        {% endfor %}
+    </div>
+</div>
+<style>
+    @media (max-width: 575.98px) {
+        #notifications-page-read-all {
+            width: 100%;
+        }
+
+        .notification-actions {
+            flex-direction: column;
+        }
+
+        .notification-actions > a,
+        .notification-actions > form,
+        .notification-actions .btn {
+            width: 100%;
+        }
+
+        .notification-card-header {
+            align-items: flex-start !important;
+        }
+
+        .notification-card-header strong {
+            min-width: 0;
+            overflow-wrap: anywhere;
+        }
+
+        .notification-unread-badge {
+            flex: 0 0 auto;
+            margin-left: auto;
+            white-space: nowrap;
+        }
+    }
+</style>
+<script>
+    document.getElementById('notifications-page-read-all')?.addEventListener('click', async function () {
+        const button = this;
+        const errorMessage = document.getElementById('notifications-page-read-all-error');
+        button.disabled = true;
+        errorMessage.classList.add('d-none');
+        const body = new URLSearchParams({ _csrf_token: button.dataset.csrfToken });
+        try {
+            const response = await fetch(button.dataset.url, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+                body: body.toString()
+            });
+            if (!response.ok) throw new Error('Nie udało się oznaczyć powiadomień jako przeczytanych.');
+            document.querySelectorAll('.notification-row').forEach(function (row) {
+                row.classList.remove('border-primary');
+                row.querySelector('.notification-read-form')?.remove();
+                row.querySelector('.badge')?.remove();
+            });
+            document.querySelectorAll('.notification-count').forEach(function (badge) {
+                badge.textContent = '0';
+                badge.classList.add('d-none');
+            });
+        } catch (error) {
+            errorMessage.textContent = error.message || 'Nie udało się oznaczyć powiadomień jako przeczytanych.';
+            errorMessage.classList.remove('d-none');
+            button.disabled = false;
+        }
+    });
+
+    document.addEventListener('submit', async function (event) {
+        const form = event.target.closest('.notification-read-form');
+        if (!form) return;
+        event.preventDefault();
+        const button = form.querySelector('button[type="submit"]');
+        const errorMessage = form.querySelector('.notification-read-error');
+        button.disabled = true;
+        errorMessage.textContent = '';
+        try {
+            const response = await fetch(form.action, {
+                method: 'POST',
+                body: new FormData(form),
+                headers: { Accept: 'application/json' }
+            });
+            if (!response.ok) throw new Error('Nie udało się oznaczyć powiadomienia jako przeczytanego.');
+            const row = form.closest('.notification-row');
+            row.classList.remove('border-primary');
+            row.querySelector('.badge')?.remove();
+            form.remove();
+            document.querySelectorAll('.notification-count').forEach(function (badge) {
+                const count = Math.max(Number.parseInt(badge.textContent, 10) - 1, 0);
+                badge.textContent = String(count);
+                badge.classList.toggle('d-none', count === 0);
+            });
+        } catch (error) {
+            errorMessage.textContent = error.message || 'Nie udało się oznaczyć powiadomienia jako przeczytanego.';
+            button.disabled = false;
+        }
+    });
+</script>
+{% endblock %}

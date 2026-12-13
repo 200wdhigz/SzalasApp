@@ -446,6 +446,8 @@ Skanuj QR → Sprawdź stan → Zgłoś usterkę (jeśli trzeba)
 Skanuj QR → Zapisz ID → Zwróć później
 ```
 
+Reporter zalogowany zwykłym kontem może z karty sprzętu wysłać prośbę o wypożyczenie, podając osobę oraz daty początku i końca. Administrator lub kwatermistrz obsługuje wypożyczenia i prośby na wspólnej stronie „Wypożyczenia”, w osobnych zakładkach; zaakceptowanie prośby tworzy wypożyczenie na wskazany okres. Nakładające się aktywne wypożyczenia i wcześniej zaakceptowane prośby mają pierwszeństwo. Reporter otrzymuje powiadomienie w aplikacji i e-mail z werdyktem.
+
 ---
 
 ## Eksport Danych

@@ -29,13 +29,25 @@ from .db_firestore import (
     get_list, get_lists_for_user, create_list, update_list, delete_list,
     add_items_to_list, remove_items_from_list, add_members_to_list, remove_members_from_list,
     get_config, COLLECTION_QR_ASSIGNMENTS, is_predefined_qr_code,
-    assign_qr_code, unassign_qr_code, get_qr_assignment,
+    assign_qr_code, unassign_qr_code, get_qr_assignment, is_loan_current, is_loan_scheduled,
+    submit_loan_request, get_loan_request, get_loan_requests, review_loan_request,
+    find_loan_request_conflict,
+    LoanRequestConflict, LoanRequestAlreadyReviewed, LoanRequestNotFound,
+    get_notifications, mark_notification_read, mark_loan_request_notifications_read,
+    mark_all_notifications_read,
+    _validate_loan_range,
     get_sprzet_qr_assignments, resolve_qr_code, QrAssignmentError
 )
 from .exports import export_to_csv, export_to_xlsx, export_to_docx, export_to_pdf, export_qr_codes_pdf
 from .id_utils import generate_unique_magazyn_id
 
 views_bp = Blueprint('views', __name__, url_prefix='/')
+
+
+@views_bp.before_app_request
+def ensure_login_started_at():
+    if session.get('user_id') and not session.get('login_started_at'):
+        session['login_started_at'] = _warsaw_now().timestamp()
 
 
 def parse_qr_sticker_code(raw):
@@ -1463,7 +1475,7 @@ def sprzet_card(sprzet_id):
     # Aktywne wypożyczenie
     loans = get_loans_for_item(sprzet_id, order_by_timestamp=False)
     loans.sort(key=lambda loan: str(loan.get('timestamp') or ''))
-    active_loan = next((l for l in loans if l.get('status') == 'active'), None)
+    active_loan = next((l for l in loans if l.get('status') == 'active' and is_loan_current(l)), None)
     sync_data = sprzet_item.get('_loan_sync') or {}
     loan_unavailable = active_loan or (isinstance(sync_data, dict) and
                                        (sync_data.get('renamed_to') or sync_data.get('rename_in_progress')))
@@ -1936,6 +1948,21 @@ def sprzet_bulk_delete():
 @quartermaster_required
 def loans_list():
     show_history = request.args.get('history', '0') == '1'
+    show_request_history = request.args.get('request_history') == '1'
+    active_tab = 'requests' if request.args.get('tab') == 'requests' else 'loans'
+    request_id = request.args.get('request_id')
+    if request_id:
+        active_tab = 'requests'
+        target_request = get_loan_request(request_id)
+        if target_request and target_request.get('status') != 'pending':
+            show_request_history = True
+    loan_conflict = None
+    conflict_type = request.args.get('request_conflict_type')
+    conflict_id = request.args.get('request_conflict_id')
+    if conflict_type == 'loan' and conflict_id:
+        loan_conflict = get_item(COLLECTION_WYPOZYCZENIA, conflict_id)
+    elif conflict_type == 'request' and conflict_id:
+        loan_conflict = get_loan_request(conflict_id)
     if show_history:
         loans = get_all_items(COLLECTION_WYPOZYCZENIA)
         loans.sort(key=lambda loan: str(loan.get('timestamp') or ''), reverse=True)
@@ -1945,7 +1972,66 @@ def loans_list():
     # Dodajemy informacje o sprzęcie do każdego wypożyczenia
     for loan in loans:
         loan['item'] = get_sprzet_item(loan.get('item_id'))
-    return render_template('loans_list.html', loans=loans, show_history=show_history)
+    loan_requests = get_loan_requests(None if show_request_history else 'pending')
+    if (
+        loan_conflict
+        and loan_conflict.get('record_type') == 'request'
+        and all(record.get('id') != loan_conflict.get('id') for record in loan_requests)
+    ):
+        loan_requests.append(loan_conflict)
+
+    def prepare_conflict(conflict):
+        conflict = dict(conflict)
+        conflict['id'] = conflict.get('id') or conflict_id
+        conflict['record_type'] = conflict.get('record_type') or conflict_type
+        conflict_item = get_sprzet_item(conflict.get('item_id')) or {}
+        conflict['item_label'] = (
+            conflict_item.get('nazwa') or conflict_item.get('typ') or conflict.get('item_id')
+        )
+        if conflict['record_type'] == 'loan':
+            conflict['record_url'] = url_for(
+                'views.loans_list',
+                _anchor=f"loan-{conflict['id']}",
+            )
+        else:
+            conflict['record_url'] = url_for(
+                'views.loans_list',
+                tab='requests',
+                request_id=conflict['id'],
+                _anchor=f"request-{conflict['id']}",
+            )
+        return conflict
+
+    if loan_conflict:
+        loan_conflict = prepare_conflict(loan_conflict)
+    if loan_requests:
+        active_loans = [loan for loan in loans if loan.get('status') == 'active']
+        approved_requests = get_loan_requests('approved')
+        for loan_request in loan_requests:
+            if loan_request.get('status') != 'pending':
+                continue
+            conflict = find_loan_request_conflict(
+                loan_request,
+                active_loans,
+                approved_requests,
+            )
+            if loan_conflict and loan_request.get('id') == request_id:
+                conflict = loan_conflict
+            if conflict:
+                loan_request['conflict'] = prepare_conflict(conflict)
+    for loan_request in loan_requests:
+        loan_request['item'] = get_sprzet_item(loan_request.get('item_id'))
+    return render_template(
+        'loans_list.html',
+        loans=loans,
+        show_history=show_history,
+        loan_requests=loan_requests,
+        show_request_history=show_request_history,
+        active_tab=active_tab,
+        highlighted_request_id=request_id,
+        loan_conflict=loan_conflict,
+        today=_warsaw_now().date().isoformat(),
+    )
 
 @views_bp.route('/loan/add/<item_id>', methods=['GET', 'POST'])
 @quartermaster_required
@@ -1967,6 +2053,7 @@ def loan_add(item_id):
     if request.method == 'POST':
         data = {
             'item_id': item_id,
+            'od_kiedy': request.form.get('od_kiedy'),
             'do_kiedy': request.form.get('do_kiedy'),
             'przez_kogo': request.form.get('przez_kogo'),
             'kontakt': request.form.get('kontakt'),
@@ -2003,16 +2090,6 @@ def loan_add(item_id):
     if isinstance(sync_data, dict) and (sync_data.get('renamed_to') or sync_data.get('rename_in_progress')):
         flash('Identyfikator sprzętu jest zmieniany; wypożyczenie jest niedostępne.', 'warning')
         return redirect(url_for('views.sprzet_card', sprzet_id=item_id))
-    try:
-        loans = get_loans_for_item(item_id, order_by_timestamp=False)
-    except Exception:
-        current_app.logger.exception('Nie udało się sprawdzić dostępności sprzętu.')
-        flash('Nie udało się sprawdzić dostępności sprzętu. Spróbuj ponownie.', 'danger')
-        return redirect(url_for('views.sprzet_card', sprzet_id=item_id))
-    if any(loan.get('status') == 'active' for loan in loans):
-        flash('Ten sprzęt jest już wypożyczony.', 'warning')
-        return redirect(url_for('views.sprzet_card', sprzet_id=item_id))
-
     from .db_users import get_all_users
     users = get_all_users()
     user_names = sorted(list(set(build_user_map(users).values())))
@@ -2026,7 +2103,262 @@ def loan_add(item_id):
     return render_template('loan_edit.html', 
                            item=item, 
                            user_names=user_names, 
-                           user_contact_map=user_contact_map)
+                           user_contact_map=user_contact_map,
+                           default_loan_start=_warsaw_now().date().isoformat())
+
+
+@views_bp.route('/loan/request/<item_id>', methods=['GET', 'POST'])
+@full_login_required
+def loan_request_add(item_id):
+    if session.get('user_role') != 'reporter':
+        flash('Prośby o wypożyczenie mogą składać reporterzy.', 'warning')
+        return redirect(url_for('views.sprzet_card', sprzet_id=item_id))
+
+    item = get_sprzet_item(item_id)
+    if not item:
+        flash('Nie znaleziono przedmiotu.', 'danger')
+        return redirect(url_for('views.sprzet_list'))
+    if item.get('category') == CATEGORIES['MAGAZYN']:
+        flash('Nie można wypożyczyć magazynu.', 'danger')
+        return redirect(url_for('views.sprzet_card', sprzet_id=item_id))
+
+    from .db_users import get_user_by_uid
+    user = get_user_by_uid(session['user_id']) or {}
+    requester_name = (f"{user.get('first_name', '')} {user.get('last_name', '')}").strip()
+    requester_name = requester_name or user.get('email') or session.get('user_name', 'Reporter')
+    requester_email = str(user.get('email') or '').strip()
+
+    if request.method == 'POST':
+        token = request.form.get('_csrf_token')
+        if not token or token != session.get('_csrf_token'):
+            flash('Błąd weryfikacji CSRF. Odśwież stronę i spróbuj ponownie.', 'danger')
+            return redirect(url_for('views.loan_request_add', item_id=item_id))
+        if not requester_email:
+            flash('Na twoim koncie brakuje adresu e-mail. Uzupełnij dane konta przed wysłaniem prośby.', 'danger')
+            return redirect(url_for('views.loan_request_add', item_id=item_id))
+
+        form_data = {
+            'od_kiedy': (request.form.get('od_kiedy') or '').strip(),
+            'do_kiedy': (request.form.get('do_kiedy') or '').strip(),
+            'uwagi': (request.form.get('uwagi') or '').strip(),
+        }
+        try:
+            _validate_loan_range(
+                form_data['od_kiedy'],
+                form_data['do_kiedy'],
+                end_required=True,
+            )
+        except LoanItemUnavailable as exc:
+            return render_template(
+                'loan_request_edit.html',
+                item=item,
+                requester_name=requester_name,
+                requester_email=requester_email,
+                form_data=form_data,
+                date_error=str(exc),
+            )
+
+        payload = {
+            'item_id': item_id,
+            'requester_id': session['user_id'],
+            'requester_name': requester_name,
+            'requester_email': requester_email,
+            'przez_kogo': requester_name,
+            'kontakt': requester_email,
+            **form_data,
+        }
+        try:
+            request_id = submit_loan_request(payload)
+        except LoanItemUnavailable as exc:
+            flash(str(exc), 'warning')
+            return redirect(url_for('views.loan_request_add', item_id=item_id))
+        except Exception:
+            current_app.logger.exception('Nie udało się zapisać prośby o wypożyczenie.')
+            flash('Nie udało się wysłać prośby. Spróbuj ponownie.', 'danger')
+            return redirect(url_for('views.loan_request_add', item_id=item_id))
+
+        payload['id'] = request_id
+        try:
+            from .loan_notifications import notify_new_loan_request
+            notify_new_loan_request(payload, item)
+        except Exception:
+            current_app.logger.exception('Nie udało się wysłać powiadomienia o nowej prośbie.')
+            flash('Prośba została zapisana, ale nie udało się wysłać powiadomienia e-mail.', 'warning')
+        else:
+            flash('Prośba o wypożyczenie została wysłana do rozpatrzenia.', 'success')
+        return redirect(url_for('views.sprzet_card', sprzet_id=item_id))
+
+    return render_template(
+        'loan_request_edit.html',
+        item=item,
+        requester_name=requester_name,
+        requester_email=requester_email,
+        form_data={},
+        date_error=None,
+    )
+
+
+@views_bp.route('/loan-requests')
+@quartermaster_required
+def loan_requests_list():
+    return redirect(url_for(
+        'views.loans_list',
+        tab='requests',
+        request_history='1' if request.args.get('history') == '1' else None,
+    ))
+
+
+@views_bp.route('/loan-requests/<request_id>/review', methods=['POST'])
+@quartermaster_required
+def loan_request_review(request_id):
+    token = request.form.get('_csrf_token')
+    if not token or token != session.get('_csrf_token'):
+        flash('Błąd weryfikacji CSRF.', 'danger')
+        return redirect(url_for('views.loans_list', tab='requests'))
+
+    decision = (request.form.get('decision') or '').strip()
+    rationale = (request.form.get('rationale') or '').strip()
+    try:
+        loan_request = review_loan_request(
+            request_id,
+            decision,
+            session.get('user_id'),
+            rationale,
+        )
+    except LoanRequestConflict as exc:
+        conflict = exc.conflicting_record
+        if conflict.get('record_type') and conflict.get('id'):
+            return redirect(url_for(
+                'views.loans_list',
+                tab='requests',
+                request_id=request_id,
+                request_conflict_type=conflict['record_type'],
+                request_conflict_id=conflict['id'],
+                _anchor=f'request-{request_id}',
+            ))
+        flash(f'Nie można zaakceptować prośby: {exc}', 'warning')
+        return redirect(url_for('views.loans_list', tab='requests', _anchor=f'request-{request_id}'))
+    except LoanItemUnavailable as exc:
+        flash(f'Nie można zaakceptować prośby: {exc}', 'warning')
+        return redirect(url_for('views.loans_list', tab='requests', _anchor=f'request-{request_id}'))
+    except LoanRequestAlreadyReviewed as exc:
+        try:
+            mark_loan_request_notifications_read(request_id, session.get('user_id'))
+        except Exception:
+            current_app.logger.exception('Nie udało się oznaczyć powiadomienia o już rozpatrzonej prośbie jako przeczytanego.')
+            flash('Prośba jest już rozpatrzona, ale nie udało się zaktualizować powiadomienia.', 'warning')
+        flash(str(exc), 'warning')
+        return redirect(url_for('views.loans_list', tab='requests'))
+    except LoanRequestNotFound as exc:
+        flash(str(exc), 'warning')
+        return redirect(url_for('views.loans_list', tab='requests'))
+    except Exception:
+        current_app.logger.exception('Nie udało się rozpatrzyć prośby o wypożyczenie.')
+        flash('Nie udało się zapisać decyzji. Spróbuj ponownie.', 'danger')
+        return redirect(url_for('views.loans_list', tab='requests', _anchor=f'request-{request_id}'))
+
+    try:
+        mark_loan_request_notifications_read(request_id)
+    except Exception:
+        current_app.logger.exception('Nie udało się oznaczyć powiadomień o rozpatrzonej prośbie jako przeczytanych.')
+        flash('Prośbę rozpatrzono, ale nie udało się zaktualizować powiązanych powiadomień.', 'warning')
+
+    item = get_sprzet_item(loan_request.get('item_id')) or {'id': loan_request.get('item_id')}
+    try:
+        from .loan_notifications import notify_loan_request_decision
+        notify_loan_request_decision(loan_request, item)
+    except Exception:
+        current_app.logger.exception('Nie udało się wysłać powiadomienia o werdykcie.')
+        flash('Decyzję zapisano, ale nie udało się wysłać powiadomienia e-mail.', 'warning')
+    else:
+        flash('Zapisano decyzję o prośbie.', 'success')
+    return redirect(url_for('views.loans_list', tab='requests'))
+
+
+@views_bp.route('/notifications')
+@full_login_required
+def notifications_list():
+    notifications = get_notifications(session.get('user_id'), limit=100)
+    for notification in notifications:
+        notification['link'] = _notification_target(notification)
+    return render_template(
+        'notifications.html',
+        notifications=notifications,
+        has_unread_notifications=any(not notification.get('read') for notification in notifications),
+    )
+
+
+def _notification_target(notification):
+    notification_type = notification.get('type')
+    request_id = notification.get('request_id')
+    if notification_type == 'loan_request' and request_id:
+        return url_for(
+            'views.loans_list',
+            tab='requests',
+            request_id=request_id,
+            _anchor=f'request-{request_id}',
+        )
+    if notification_type == 'loan_request_decision' and request_id:
+        item_id = notification.get('item_id')
+        if not item_id:
+            loan_request = get_loan_request(request_id)
+            item_id = (loan_request or {}).get('item_id')
+        if item_id:
+            return url_for('views.sprzet_card', sprzet_id=item_id)
+    return notification.get('link') or url_for('views.notifications_list')
+
+
+@views_bp.route('/notifications/recent')
+@full_login_required
+def notifications_recent():
+    notifications = get_notifications(session.get('user_id'), limit=20)
+    return jsonify({
+        'notifications': [{
+            'id': notification.get('id'),
+            'title': notification.get('title', 'Powiadomienie'),
+            'message': notification.get('message', ''),
+            'link': _notification_target(notification),
+            'created_at': str(notification.get('created_at') or ''),
+            'read': bool(notification.get('read')),
+        } for notification in notifications],
+    })
+
+
+@views_bp.route('/notifications/read-all', methods=['POST'])
+@full_login_required
+def notifications_mark_all_read():
+    token = request.form.get('_csrf_token')
+    if not token or token != session.get('_csrf_token'):
+        return jsonify({'ok': False, 'error': 'csrf'}), 400
+    updated = mark_all_notifications_read(session.get('user_id'))
+    return jsonify({'ok': True, 'updated': updated})
+
+
+@views_bp.route('/notifications/poll')
+@full_login_required
+def notifications_poll():
+    notifications = get_notifications(session.get('user_id'), unread_only=True, limit=20)
+    return jsonify({
+        'notifications': [{
+            'id': notification.get('id'),
+            'title': notification.get('title', 'Powiadomienie'),
+            'message': notification.get('message', ''),
+            'link': _notification_target(notification),
+            'created_at': str(notification.get('created_at') or ''),
+        } for notification in notifications],
+    })
+
+
+@views_bp.route('/notifications/<notification_id>/read', methods=['POST'])
+@full_login_required
+def notification_mark_read(notification_id):
+    token = request.form.get('_csrf_token')
+    if not token or token != session.get('_csrf_token'):
+        return jsonify({'ok': False, 'error': 'csrf'}), 400
+    if not mark_notification_read(notification_id, session.get('user_id')):
+        return jsonify({'ok': False, 'error': 'not_found'}), 404
+    return jsonify({'ok': True})
+
 
 @views_bp.route('/loan/return/<loan_id>', methods=['POST'])
 @quartermaster_required
@@ -2034,6 +2366,9 @@ def loan_return(loan_id):
     loan = get_item(COLLECTION_WYPOZYCZENIA, loan_id)
     if not loan:
         flash('Nie znaleziono wypożyczenia.', 'danger')
+        return redirect(url_for('views.loans_list'))
+    if loan.get('status') == 'active' and is_loan_scheduled(loan):
+        flash('Nie można zwrócić wypożyczenia przed datą jego rozpoczęcia.', 'warning')
         return redirect(url_for('views.loans_list'))
 
     # Sprawdzamy czy użytkownik nie zwraca własnego wypożyczenia

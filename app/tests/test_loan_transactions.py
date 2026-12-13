@@ -63,6 +63,14 @@ def equipment(firestore_client, db_firestore):
         filter=db_firestore.firestore.FieldFilter('item_id', '==', item_id)
     ).stream():
         loan.reference.delete()
+    for loan_request in firestore_client.collection(db_firestore.COLLECTION_LOAN_REQUESTS).where(
+        filter=db_firestore.firestore.FieldFilter('item_id', '==', item_id)
+    ).stream():
+        for log in firestore_client.collection(db_firestore.COLLECTION_LOGS).where(
+            filter=db_firestore.firestore.FieldFilter('target_id', '==', loan_request.id)
+        ).stream():
+            log.reference.delete()
+        loan_request.reference.delete()
     item_ref.delete()
 
 
@@ -145,6 +153,118 @@ def test_warehouse_equipment_cannot_be_borrowed(firestore_client, db_firestore):
             db_firestore.add_loan(_loan(item_id))
     finally:
         item_ref.delete()
+
+
+def test_non_overlapping_loan_periods_are_allowed_but_overlaps_are_rejected(equipment, db_firestore):
+    db_firestore.add_loan({
+        'item_id': equipment,
+        'od_kiedy': '2026-12-01',
+        'do_kiedy': '2026-12-05',
+        'przez_kogo': 'First User',
+    })
+
+    next_loan = db_firestore.add_loan({
+        'item_id': equipment,
+        'od_kiedy': '2026-12-06',
+        'do_kiedy': '2026-12-10',
+        'przez_kogo': 'Second User',
+    })
+
+    assert next_loan
+    with pytest.raises(db_firestore.LoanAlreadyActive):
+        db_firestore.add_loan({
+        'item_id': equipment,
+        'od_kiedy': '2026-12-05',
+        'do_kiedy': '2026-12-08',
+        'przez_kogo': 'Third User',
+        })
+
+
+def _request(item_id, start, end):
+    return {
+        'item_id': item_id,
+        'requester_id': 'reporter-1',
+        'requester_name': 'Jan Reporter',
+        'requester_email': 'reporter@example.com',
+        'przez_kogo': 'Osoba wypożyczająca',
+        'kontakt': 'osoba@example.com',
+        'od_kiedy': start,
+        'do_kiedy': end,
+    }
+
+
+def test_approval_creates_loan_and_preserves_requested_period(equipment, db_firestore, firestore_client):
+    request_id = db_firestore.submit_loan_request(_request(equipment, '2026-12-10', '2026-12-15'))
+    request_log = list(firestore_client.collection(db_firestore.COLLECTION_LOGS).where(
+        filter=db_firestore.firestore.FieldFilter('target_id', '==', request_id)
+    ).stream())
+    assert len(request_log) == 1
+    assert request_log[0].to_dict()['action'] == 'loan_request'
+
+    reviewed = db_firestore.review_loan_request(request_id, 'approved', 'admin-1')
+
+    assert reviewed['status'] == 'approved'
+    assert reviewed['loan_id']
+    loan = firestore_client.collection(db_firestore.COLLECTION_WYPOZYCZENIA).document(reviewed['loan_id']).get().to_dict()
+    assert loan['od_kiedy'] == '2026-12-10'
+    assert loan['do_kiedy'] == '2026-12-15'
+    assert loan['przez_kogo'] == 'Osoba wypożyczająca'
+    assert loan['kontakt'] == 'osoba@example.com'
+    request_logs = list(firestore_client.collection(db_firestore.COLLECTION_LOGS).where(
+        filter=db_firestore.firestore.FieldFilter('target_id', '==', request_id)
+    ).stream())
+    assert {entry.to_dict()['action'] for entry in request_logs} == {
+        'loan_request', 'loan_request_approved',
+    }
+
+
+def test_approval_uses_requester_email_when_request_has_no_contact(equipment, db_firestore, firestore_client):
+    request_data = _request(equipment, '2026-12-10', '2026-12-15')
+    request_data.pop('kontakt')
+    request_id = db_firestore.submit_loan_request(request_data)
+
+    reviewed = db_firestore.review_loan_request(request_id, 'approved', 'admin-1')
+
+    loan = firestore_client.collection(db_firestore.COLLECTION_WYPOZYCZENIA).document(reviewed['loan_id']).get().to_dict()
+    assert loan['kontakt'] == 'reporter@example.com'
+
+
+def test_earlier_approved_request_wins_over_overlapping_request(equipment, db_firestore):
+    first_id = db_firestore.submit_loan_request(_request(equipment, '2026-12-10', '2026-12-15'))
+    second_id = db_firestore.submit_loan_request(_request(equipment, '2026-12-14', '2026-12-20'))
+    db_firestore.review_loan_request(first_id, 'approved', 'admin-1')
+
+    with pytest.raises(db_firestore.LoanRequestConflict):
+        db_firestore.review_loan_request(second_id, 'approved', 'admin-1')
+
+    assert db_firestore.get_loan_request(second_id)['status'] == 'pending'
+
+
+def test_current_loan_has_priority_over_overlapping_request(equipment, db_firestore):
+    db_firestore.add_loan({
+        'item_id': equipment,
+        'od_kiedy': '2026-12-10',
+        'do_kiedy': '2026-12-15',
+        'przez_kogo': 'Existing borrower',
+    })
+    request_id = db_firestore.submit_loan_request(_request(equipment, '2026-12-14', '2026-12-20'))
+
+    with pytest.raises(db_firestore.LoanRequestConflict):
+        db_firestore.review_loan_request(request_id, 'approved', 'admin-1')
+
+    assert db_firestore.get_loan_request(request_id)['status'] == 'pending'
+
+
+def test_rejected_request_keeps_reason_and_cannot_be_reviewed_twice(equipment, db_firestore):
+    request_id = db_firestore.submit_loan_request(_request(equipment, '2026-12-10', '2026-12-15'))
+
+    reviewed = db_firestore.review_loan_request(
+        request_id, 'rejected', 'admin-1', 'Sprzęt będzie potrzebny w tym terminie.'
+    )
+
+    assert reviewed['rationale'] == 'Sprzęt będzie potrzebny w tym terminie.'
+    with pytest.raises(db_firestore.LoanRequestAlreadyReviewed):
+        db_firestore.review_loan_request(request_id, 'approved', 'admin-1')
 
 
 def test_missing_equipment_cannot_be_borrowed(firestore_client, db_firestore):

@@ -65,7 +65,9 @@ def test_pwa_install_script():
         'beforeinstallprompt',
         'serviceWorker',
         'register',
-        'pwa-install-button'
+        'pwa-install-button',
+        'PWA_INSTALL_COLLAPSE_DELAY_MS',
+        'pwa-install-icon-only',
     ]
 
     for feature in required_features:
