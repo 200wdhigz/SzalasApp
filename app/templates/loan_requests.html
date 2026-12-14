@@ -1,0 +1,91 @@
+{% for loan_request in loan_requests %}
+    <article class="card shadow-sm mb-3{% if loan_request.id == highlighted_request_id %} loan-request-highlight{% endif %}" id="request-{{ loan_request.id }}">
+        <div class="card-header loan-request-card-header d-flex justify-content-between align-items-center gap-2">
+            {% set item_name = (loan_request.item.nazwa or loan_request.item.typ or loan_request.item_id) if loan_request.item else loan_request.item_id %}
+            <div class="loan-request-equipment d-flex align-items-center gap-3">
+                <a class="loan-request-thumbnail" href="{{ url_for('views.sprzet_card', sprzet_id=loan_request.item_id) }}"
+                   aria-label="Otwórz sprzęt {{ item_name }}">
+                    {% if loan_request.item and loan_request.item.zdjecia_lista_url %}
+                        <img src="{{ loan_request.item.zdjecia_lista_url[0] }}" alt="{{ item_name }}" loading="lazy">
+                    {% else %}
+                        <span class="loan-request-thumbnail-placeholder" aria-hidden="true">
+                            <i class="bi bi-image"></i>
+                        </span>
+                    {% endif %}
+                </a>
+                <div class="min-w-0">
+                    <strong class="loan-equipment-title d-block">
+                        <a class="text-break" href="{{ url_for('views.sprzet_card', sprzet_id=loan_request.item_id) }}">
+                            {{ item_name }}
+                        </a>
+                    </strong>
+                    <small class="text-body-secondary">{{ loan_request.item.id if loan_request.item else loan_request.item_id }}</small>
+                </div>
+            </div>
+            {% if loan_request.status == 'pending' %}
+                <span class="loan-request-status badge text-bg-warning flex-shrink-0">Oczekuje</span>
+            {% elif loan_request.status == 'approved' %}
+                <span class="loan-request-status badge text-bg-success flex-shrink-0">Zaakceptowana</span>
+            {% else %}
+                <span class="loan-request-status badge text-bg-secondary flex-shrink-0">Odrzucona</span>
+            {% endif %}
+        </div>
+        <div class="card-body">
+            {% set conflict_record = loan_request.conflict %}
+            {% if loan_conflict and loan_request.id == highlighted_request_id %}
+                {% set conflict_record = loan_conflict %}
+            {% endif %}
+            {% if conflict_record %}
+                <div class="alert alert-warning">
+                    <strong>
+                        {% if conflict_record.record_type == 'loan' %}
+                            Uwaga: termin tego wniosku koliduje z wypożyczeniem.
+                        {% else %}
+                            Uwaga: termin tego wniosku koliduje z wcześniej zaakceptowaną prośbą.
+                        {% endif %}
+                    </strong>
+                    <div class="row g-2 mt-1">
+                        <div class="col-md-6"><strong>Sprzęt:</strong> {{ conflict_record.item_label }}</div>
+                        <div class="col-md-6"><strong>Osoba wypożyczająca:</strong> {{ conflict_record.przez_kogo or conflict_record.requester_name or 'Nie podano' }}</div>
+                        <div class="col-md-6"><strong>Termin:</strong> {{ conflict_record.od_kiedy or 'Nie podano' }} – {{ conflict_record.do_kiedy or 'Nie podano' }}</div>
+                        <div class="col-md-6"><strong>Status:</strong> {{ 'Aktywne' if conflict_record.record_type == 'loan' else 'Zaakceptowana' }}</div>
+                    </div>
+                    <a class="btn btn-sm btn-outline-primary mt-2" href="{{ conflict_record.record_url }}">
+                        {% if conflict_record.record_type == 'loan' %}Przejdź do wypożyczenia{% else %}Przejdź do zaakceptowanej prośby{% endif %}
+                    </a>
+                </div>
+            {% endif %}
+            <div class="row g-2">
+                <div class="col-md-6"><strong>Wnioskujący:</strong> {{ loan_request.requester_name }}</div>
+                <div class="col-md-6"><strong>E-mail wnioskującego:</strong> {{ loan_request.requester_email or 'Nie podano' }}</div>
+                <div class="col-md-6"><strong>Osoba wypożyczająca:</strong> {{ loan_request.przez_kogo }}</div>
+                <div class="col-md-6"><strong>Kontakt:</strong> {{ loan_request.kontakt or 'Nie podano' }}</div>
+                <div class="col-md-6"><strong>Termin:</strong> {{ loan_request.od_kiedy }} – {{ loan_request.do_kiedy }}</div>
+                {% if loan_request.uwagi %}
+                    <div class="col-12"><strong>Uwagi:</strong> {{ loan_request.uwagi }}</div>
+                {% endif %}
+                {% if loan_request.rationale %}
+                    <div class="col-12"><strong>Informacja dla wnioskującego:</strong> {{ loan_request.rationale }}</div>
+                {% endif %}
+            </div>
+            {% if loan_request.status == 'pending' and not show_request_history %}
+                <form method="POST" action="{{ url_for('views.loan_request_review', request_id=loan_request.id) }}" class="mt-3 loan-request-review-form">
+                    <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+                    <div class="mb-3">
+                        <label for="rationale-{{ loan_request.id }}" class="form-label">Informacja dla wnioskującego (opcjonalna; szczególnie przy odrzuceniu)</label>
+                        <textarea name="rationale" id="rationale-{{ loan_request.id }}" class="form-control" rows="2" maxlength="1000"></textarea>
+                    </div>
+                    <div class="alert alert-warning mt-3 loan-request-rejection-confirmation" role="alert" aria-live="assertive" aria-hidden="true" hidden>
+                        <p class="mb-2">Nie podano informacji dla wnioskującego. Odrzucenie bez wyjaśnienia może być dla niego niejasne. Czy na pewno chcesz odrzucić tę prośbę?</p>
+                        <button type="button" class="btn btn-sm btn-outline-secondary" data-cancel-rejection>Wróć do wniosku</button>
+                        <button type="button" class="btn btn-sm btn-danger" data-confirm-rejection>Na pewno odrzuć</button>
+                    </div>
+                    <button type="submit" name="decision" value="approved" class="btn btn-success">Akceptuj</button>
+                    <button type="submit" name="decision" value="rejected" class="btn btn-outline-danger">Odrzuć</button>
+                </form>
+            {% endif %}
+        </div>
+    </article>
+{% else %}
+    <div class="alert alert-info">Brak próśb do wyświetlenia.</div>
+{% endfor %}

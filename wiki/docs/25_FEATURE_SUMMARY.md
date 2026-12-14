@@ -50,7 +50,7 @@
 
 #### User Registration (Admin Only)
 - Only administrators can create new users
-- Set initial password (minimum 6 characters)
+- Set initial password (minimum 10 characters; long passphrases are allowed)
 - Assign admin role during creation
 - Users can later link OAuth accounts
 
@@ -287,7 +287,7 @@ FROM_EMAIL=noreply@yourapp.com  # Optional, defaults to SMTP_USER
 2. Goes to "Moje Konto"
 3. Scrolls to "Zmiana hasła" section
 4. Enters current password
-5. Enters new password (min. 6 characters)
+5. Enters new password (min. 10 characters; long passphrases are allowed)
 6. Confirms new password
 7. Submits form
 8. Password is updated

@@ -128,6 +128,9 @@
                                 {% for name in magazyny_names %}
                                     <option value="{{ name }}">
                                 {% endfor %}
+                                {% for name in value_suggestions.nazwa_magazyn or [] %}
+                                    <option value="{{ name }}">
+                                {% endfor %}
                             </datalist>
                         </div>
                         <div class="col-md-4 category-field field-magazyn">
@@ -145,7 +148,13 @@
                         <div class="col-md-4 category-field field-polka_skrzynia">
                             <label for="nazwa_polka" class="form-label">Nazwa Półki/Skrzyni</label>
                             <input type="text" name="nazwa" id="nazwa_polka" class="form-control"
+                                   list="nazwa_polka_suggestions"
                                    value="{{ sprzet.nazwa if sprzet else (prefill.get('nazwa') if prefill else '') }}">
+                            <datalist id="nazwa_polka_suggestions">
+                                {% for name in value_suggestions.nazwa_polka or [] %}
+                                    <option value="{{ name }}">
+                                {% endfor %}
+                            </datalist>
                         </div>
                         <div class="col-md-8 category-field field-polka_skrzynia">
                             <label for="informacje" class="form-label">Dodatkowe informacje</label>
@@ -157,7 +166,17 @@
                         <div class="col-md-4 category-field field-namiot">
                             <label for="typ" class="form-label">Typ</label>
                             <input type="text" name="typ" id="typ" class="form-control"
-                                   value="{{ sprzet.typ if sprzet else (prefill.get('typ') if prefill else '') }}">
+                                   list="typ_namiotu" value="{{ sprzet.typ if sprzet else (prefill.get('typ') if prefill else '') }}">
+                            <datalist id="typ_namiotu">
+                                <option value="Mała dycha">
+                                <option value="Duża dycha">
+                                <option value="NS">
+                                <option value="Turystyczny">
+                                <option value="Campingowy">
+                                {% for typ in value_suggestions.typ_namiot or [] %}
+                                    <option value="{{ typ }}">
+                                {% endfor %}
+                            </datalist>
                         </div>
                         <div class="col-md-4 category-field field-namiot">
                             <label for="wodoszczelnosc" class="form-label">Wodoszczelność</label>
@@ -170,20 +189,29 @@
                                         {% if sprzet and sprzet.wodoszczelnosc == 'Cieknie' %}selected{% elif not sprzet and (prefill and prefill.get('wodoszczelnosc') == 'Cieknie') %}selected{% endif %}>
                                     Cieknie
                                 </option>
-                                <option value="N/A"
-                                        {% if sprzet and sprzet.wodoszczelnosc == 'N/A' %}selected{% elif not sprzet and (prefill and prefill.get('wodoszczelnosc') == 'N/A') %}selected{% endif %}>N/A
-                                </option>
                             </select>
                         </div>
                         <div class="col-md-4 category-field field-namiot">
                             <label for="stan_ogolny" class="form-label">Stan Ogólny</label>
                             <input type="text" name="stan_ogolny" id="stan_ogolny" class="form-control"
+                                   list="stan_ogolny_suggestions"
                                    value="{{ sprzet.stan_ogolny if sprzet else (prefill.get('stan_ogolny') if prefill else '') }}">
+                            <datalist id="stan_ogolny_suggestions">
+                                {% for value in value_suggestions.stan_ogolny or [] %}
+                                    <option value="{{ value }}">
+                                {% endfor %}
+                            </datalist>
                         </div>
                         <div class="col-md-4 category-field field-namiot">
                             <label for="przeznaczenie" class="form-label">Przeznaczenie</label>
                             <input type="text" name="przeznaczenie" id="przeznaczenie" class="form-control"
+                                   list="przeznaczenie_suggestions"
                                    value="{{ sprzet.przeznaczenie if sprzet else (prefill.get('przeznaczenie') if prefill else '') }}">
+                            <datalist id="przeznaczenie_suggestions">
+                                {% for value in value_suggestions.przeznaczenie or [] %}
+                                    <option value="{{ value }}">
+                                {% endfor %}
+                            </datalist>
                         </div>
                         <div class="col-md-3 category-field field-namiot">
                             <label for="zakup" class="form-label">Data Zakupu</label>
@@ -198,33 +226,70 @@
                         <div class="col-md-3 category-field field-namiot">
                             <label for="kolor_dachu" class="form-label">Kolor dachu</label>
                             <input type="text" name="kolor_dachu" id="kolor_dachu" class="form-control"
+                                   list="kolor_dachu_suggestions"
                                    value="{{ sprzet.kolor_dachu if sprzet else (prefill.get('kolor_dachu') if prefill else '') }}">
+                            <datalist id="kolor_dachu_suggestions">
+                                {% for value in value_suggestions.kolor_dachu or [] %}
+                                    <option value="{{ value }}">
+                                {% endfor %}
+                            </datalist>
                         </div>
                         <div class="col-md-3 category-field field-namiot">
                             <label for="kolor_bokow" class="form-label">Kolor boków</label>
                             <input type="text" name="kolor_bokow" id="kolor_bokow" class="form-control"
+                                   list="kolor_bokow_suggestions"
                                    value="{{ sprzet.kolor_bokow if sprzet else (prefill.get('kolor_bokow') if prefill else '') }}">
+                            <datalist id="kolor_bokow_suggestions">
+                                {% for value in value_suggestions.kolor_bokow or [] %}
+                                    <option value="{{ value }}">
+                                {% endfor %}
+                            </datalist>
                         </div>
                         <div class="col-md-6 category-field field-namiot">
                             <label for="znak_szczegolny" class="form-label">Znak szczególny</label>
                             <input type="text" name="znak_szczegolny" id="znak_szczegolny" class="form-control"
+                                   list="znak_szczegolny_suggestions"
                                    value="{{ sprzet.znak_szczegolny if sprzet else (prefill.get('znak_szczegolny') if prefill else '') }}">
+                            <datalist id="znak_szczegolny_suggestions">
+                                {% for value in value_suggestions.znak_szczegolny or [] %}
+                                    <option value="{{ value }}">
+                                {% endfor %}
+                            </datalist>
                         </div>
                         <div class="col-md-6 category-field field-namiot">
-                            <label for="zapalki" class="form-label">Zapałki</label>
-                            <select name="zapalki" id="zapalki" class="form-select">
-                                <option value="5" {% if sprzet and sprzet.zapalki == '5' %}selected{% elif not sprzet and (prefill and prefill.get('zapalki') == '5') %}selected{% endif %}>5
-                                </option>
-                                <option value="6" {% if sprzet and sprzet.zapalki == '6' %}selected{% elif not sprzet and (prefill and prefill.get('zapalki') == '6') %}selected{% endif %}>6
-                                </option>
-                            </select>
+                            <label class="form-label" id="zapalki_label">Zapałki</label>
+                            <div id="zapalki_dycha">
+                                <select name="zapalki" id="zapalki_dycha_select" class="form-select">
+                                    <option value="" disabled {% if not sprzet or not sprzet.zapalki %}selected{% endif %}>Wybierz: 5 lub 6</option>
+                                    <option value="5" {% if sprzet and sprzet.zapalki|string == '5' %}selected{% elif not sprzet and (prefill and prefill.get('zapalki') == '5') %}selected{% endif %}>5</option>
+                                    <option value="6" {% if sprzet and sprzet.zapalki|string == '6' %}selected{% elif not sprzet and (prefill and prefill.get('zapalki') == '6') %}selected{% endif %}>6</option>
+                                </select>
+                            </div>
+                            <div id="zapalki_ns" class="d-none">
+                                <select name="zapalki" id="zapalki_ns_select" class="form-select" disabled>
+                                    <option value="" disabled {% if (sprzet and not sprzet.zapalki) or (not sprzet and not (prefill and prefill.get('typ', '')|trim|lower == 'ns')) %}selected{% endif %}>Wybierz: 3 lub 4</option>
+                                    <option value="3" {% if sprzet and sprzet.zapalki|string == '3' %}selected{% elif not sprzet and ((prefill and prefill.get('zapalki') == '3') or (prefill and prefill.get('typ', '')|trim|lower == 'ns' and not prefill.get('zapalki'))) %}selected{% endif %}>3</option>
+                                    <option value="4" {% if sprzet and sprzet.zapalki|string == '4' %}selected{% elif not sprzet and prefill and prefill.get('zapalki') == '4' %}selected{% endif %}>4</option>
+                                </select>
+                            </div>
+                            <div id="zapalki_text" class="d-none">
+                                <input type="text" name="zapalki" id="zapalki_text_input" class="form-control"
+                                       value="{{ sprzet.zapalki if sprzet else (prefill.get('zapalki') if prefill else '') }}"
+                                       placeholder="Opcjonalnie — wpisz dowolną wartość" disabled>
+                            </div>
                         </div>
 
                         <!-- Pola dla PRZEDMIOT -->
                         <div class="col-md-4 category-field field-przedmiot">
                             <label for="nazwa_przedmiot" class="form-label">Nazwa Przedmiotu</label>
                             <input type="text" name="nazwa" id="nazwa_przedmiot" class="form-control"
+                                   list="nazwa_przedmiot_suggestions"
                                    value="{{ sprzet.nazwa if sprzet else (prefill.get('nazwa') if prefill else '') }}">
+                            <datalist id="nazwa_przedmiot_suggestions">
+                                {% for name in value_suggestions.nazwa_przedmiot or [] %}
+                                    <option value="{{ name }}">
+                                {% endfor %}
+                            </datalist>
                         </div>
                         <div class="col-md-4 category-field field-przedmiot">
                             <label class="form-label">Ilość</label>
@@ -254,6 +319,9 @@
                                    value="{{ sprzet.do_czego if sprzet else (prefill.get('do_czego') if prefill else '') }}">
                             <datalist id="do_czego_suggestions">
                                 {% for s in do_czego_suggestions or [] %}
+                                    <option value="{{ s }}">
+                                {% endfor %}
+                                {% for s in value_suggestions.do_czego_zelastwo or [] %}
                                     <option value="{{ s }}">
                                 {% endfor %}
                             </datalist>
@@ -349,7 +417,13 @@
                             <label for="typ_materaca" class="form-label">Typ materaca</label>
                             <input type="text" name="typ_materaca" id="typ_materaca" class="form-control"
                                    value="{{ sprzet.typ_materaca if sprzet else (prefill.get('typ_materaca') if prefill else '') }}"
+                                   list="typ_materaca_suggestions"
                                    placeholder="Np. dmuchany / piankowy"/>
+                            <datalist id="typ_materaca_suggestions">
+                                {% for value in value_suggestions.typ_materaca or [] %}
+                                    <option value="{{ value }}">
+                                {% endfor %}
+                            </datalist>
                         </div>
                         <div class="col-md-4 category-field field-materace">
                             <label for="ilosc_materace" class="form-label">Ilość</label>
@@ -415,17 +489,34 @@
                         <div class="col-12 mt-4">
                             <h5>Zarządzaj zdjęciami</h5>
                             {% if sprzet %}
-                                <div class="row row-cols-2 row-cols-md-4 g-3 mb-3">
+                                <p class="text-body-secondary">Przeciągnij dowolne miejsce na karcie zdjęcia, aby zmienić kolejność. Możesz też użyć przycisków ze strzałkami.</p>
+                                <input type="hidden" name="kolejnosc_zdjec_present" value="1">
+                                <div class="row row-cols-1 row-cols-md-4 g-3 mb-3" id="photoOrderList">
                                     {% for photo_url in sprzet.zdjecia_lista_url %}
-                                        <div class="col">
-                                            <div class="card h-100 shadow-sm">
-                                                <img src="{{ photo_url }}" class="card-img-top" alt="Zdjęcie sprzętu"
-                                                     style="height: 150px; object-fit: cover;">
-                                                <div class="card-footer text-center">
+                                        <div class="col photo-order-item" data-photo-item>
+                                            <input type="hidden" name="kolejnosc_zdjec" value="{{ photo_url }}">
+                                            <div class="card h-100 shadow-sm position-relative">
+                                                <div class="position-relative">
+                                                    <img src="{{ photo_url }}" class="card-img-top" alt="Zdjęcie sprzętu" draggable="false"
+                                                         style="height: 150px; object-fit: cover;">
+                                                    <span class="badge rounded-pill text-bg-dark position-absolute top-0 start-0 m-2" data-photo-number aria-label="Zdjęcie {{ loop.index }}">{{ loop.index }}</span>
+                                                    <span class="badge text-bg-primary position-absolute top-0 end-0 m-2" data-photo-main {% if not loop.first %}hidden{% endif %}>Zdjęcie główne</span>
+                                                </div>
+                                                <div class="card-footer d-flex flex-column align-items-center gap-2">
+                                                    <div class="btn-group" role="group" aria-label="Kolejność zdjęcia">
+                                                        <button type="button" class="btn btn-sm btn-outline-secondary" data-photo-move="up"
+                                                                aria-label="Przesuń zdjęcie w górę" {% if loop.first %}disabled{% endif %}>
+                                                            <i class="bi bi-arrow-up" aria-hidden="true"></i>
+                                                        </button>
+                                                        <button type="button" class="btn btn-sm btn-outline-secondary" data-photo-move="down"
+                                                                aria-label="Przesuń zdjęcie w dół" {% if loop.last %}disabled{% endif %}>
+                                                            <i class="bi bi-arrow-down" aria-hidden="true"></i>
+                                                        </button>
+                                                    </div>
                                                     <div class="form-check form-check-inline">
                                                         <input class="form-check-input" type="checkbox"
                                                                name="usun_zdjecia" value="{{ photo_url }}"
-                                                               id="del_{{ loop.index }}">
+                                                                id="del_{{ loop.index }}">
                                                         <label class="form-check-label text-danger"
                                                                for="del_{{ loop.index }}">Usuń</label>
                                                     </div>
@@ -527,10 +618,51 @@
                 const parentInput = parentField.querySelector('input');
                 if (parentInput) parentInput.disabled = false;
             }
+
+            updateTentValueControls(false);
+        }
+
+        let previousTentType = (document.getElementById('typ').value || '').trim().toLocaleLowerCase();
+
+        function updateTentValueControls(applyNsDefault) {
+            const isTent = document.getElementById('category').value === 'namiot';
+            const tentType = (document.getElementById('typ').value || '').trim().toLocaleLowerCase();
+            const isDycha = ['mała dycha', 'duża dycha'].includes(tentType);
+            const isNs = tentType === 'ns';
+            const dychaWrap = document.getElementById('zapalki_dycha');
+            const nsWrap = document.getElementById('zapalki_ns');
+            const textWrap = document.getElementById('zapalki_text');
+            const dychaSelect = document.getElementById('zapalki_dycha_select');
+            const nsSelect = document.getElementById('zapalki_ns_select');
+            const textInput = document.getElementById('zapalki_text_input');
+            const label = document.getElementById('zapalki_label');
+
+            dychaWrap.classList.toggle('d-none', !isTent || !isDycha);
+            nsWrap.classList.toggle('d-none', !isTent || !isNs);
+            textWrap.classList.toggle('d-none', !isTent || isDycha || isNs);
+            dychaSelect.disabled = !isTent || !isDycha;
+            nsSelect.disabled = !isTent || !isNs;
+            textInput.disabled = !isTent || isDycha || isNs;
+            dychaSelect.required = isTent && isDycha;
+            nsSelect.required = isTent && isNs;
+            textInput.required = false;
+            label.textContent = isNs ? 'Ilość przęseł' : 'Ilość zapałek';
+
+            if (isNs && applyNsDefault && !nsSelect.value) {
+                nsSelect.value = '3';
+            }
+        }
+
+        function handleTentTypeChange() {
+            const currentTentType = (document.getElementById('typ').value || '').trim().toLocaleLowerCase();
+            updateTentValueControls(currentTentType === 'ns' && previousTentType !== 'ns');
+            previousTentType = currentTentType;
         }
 
         // Uruchom przy załadowaniu
         document.addEventListener('DOMContentLoaded', toggleFields);
+        document.getElementById('typ').addEventListener('input', handleTentTypeChange);
+        document.getElementById('typ').addEventListener('change', handleTentTypeChange);
 
         // ---------------------------------------------
         // Skaner QR/Kreskowy dla pola ID przy dodawaniu
@@ -615,5 +747,50 @@
             // Sprzątanie przy przeładowaniu sekcji
             window.addEventListener('beforeunload', stopScan);
         });
+    </script>
+    <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.6/Sortable.min.js"></script>
+    <script>
+        (() => {
+            const photoList = document.getElementById('photoOrderList');
+            if (!photoList) return;
+
+            const updatePhotoControls = () => {
+                const items = Array.from(photoList.querySelectorAll(':scope > [data-photo-item]'));
+                items.forEach((item, index) => {
+                    item.querySelector('[data-photo-move="up"]').disabled = index === 0;
+                    item.querySelector('[data-photo-move="down"]').disabled = index === items.length - 1;
+                    item.querySelector('[data-photo-main]').hidden = index !== 0;
+                    const number = item.querySelector('[data-photo-number]');
+                    number.textContent = index + 1;
+                    number.setAttribute('aria-label', `Zdjęcie ${index + 1}`);
+                });
+            };
+
+            photoList.addEventListener('click', event => {
+                const button = event.target.closest('[data-photo-move]');
+                if (!button) return;
+
+                const item = button.closest('[data-photo-item]');
+                if (button.dataset.photoMove === 'up' && item.previousElementSibling) {
+                    photoList.insertBefore(item, item.previousElementSibling);
+                } else if (button.dataset.photoMove === 'down' && item.nextElementSibling) {
+                    photoList.insertBefore(item.nextElementSibling, item);
+                }
+                updatePhotoControls();
+            });
+
+            if (window.Sortable) {
+                window.Sortable.create(photoList, {
+                    animation: 150,
+                    ignore: 'a, img',
+                    delay: 150,
+                    delayOnTouchOnly: true,
+                    touchStartThreshold: 5,
+                    onEnd: updatePhotoControls,
+                });
+            }
+
+            updatePhotoControls();
+        })();
     </script>
 {% endblock %}

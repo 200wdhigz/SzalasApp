@@ -1,8 +1,14 @@
 import pandas as pd
 import os
+import sys
 from dotenv import load_dotenv
 from google.cloud import firestore
-from ..src.db_firestore import add_item, COLLECTION_SPRZET
+
+if __package__ and __package__.startswith('app.'):
+    from ..src.db_firestore import set_sprzet_from_import
+else:
+    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    from src.db_firestore import set_sprzet_from_import
 
 load_dotenv()
 
@@ -30,19 +36,14 @@ def import_csv_to_firestore(file_path):
         df = df[df['id'].str.match(r'^[A-Z]{2}\d{2,}$', na=False)]
 
         db = firestore.Client(project=os.getenv('GCP_PROJECT_ID'))
-        batch = db.batch()
         count = 0
 
         for _, row in df.iterrows():
             sprzet_id = row['id']
             data = row.to_dict()
             del data['id']
-            batch.set(db.collection(COLLECTION_SPRZET).document(sprzet_id), data)
+            set_sprzet_from_import(sprzet_id, data, db=db)
             count += 1
-            if count % 500 == 0:
-                batch.commit()
-                batch = db.batch()
-        batch.commit()
         print(f"✅ Zaimportowano {count} rekordów z {os.path.basename(file_path)}.")
     except Exception as e:
         print(f"❌ Błąd w {os.path.basename(file_path)}: {e}")

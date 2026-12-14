@@ -1,9 +1,16 @@
 import os
 import re
+import sys
 from dotenv import load_dotenv
 from google.cloud import firestore
-from src.gcs_utils import upload_blob_to_gcs, GOOGLE_CLOUD_STORAGE_BUCKET_NAME
-from src.db_firestore import COLLECTION_SPRZET
+
+if __package__ and __package__.startswith('app.'):
+    from ..src.gcs_utils import upload_blob_to_gcs, GOOGLE_CLOUD_STORAGE_BUCKET_NAME
+    from ..src.db_firestore import SprzetRenameInProgress, update_sprzet_data
+else:
+    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    from src.gcs_utils import upload_blob_to_gcs, GOOGLE_CLOUD_STORAGE_BUCKET_NAME
+    from src.db_firestore import SprzetRenameInProgress, update_sprzet_data
 
 load_dotenv()
 
@@ -36,12 +43,15 @@ def upload_and_update():
                 print(f"❌ Błąd {photo}: {e}")
 
         if urls:
-            db.collection(COLLECTION_SPRZET).document(sprzet_id.upper()).update({
-                'zdjecie_glowne_url': urls[0],
-                'zdjecia_lista_url': urls
-            })
-            print(f"✅ {sprzet_id} zaktualizowany.")
-            count += 1
+            try:
+                update_sprzet_data(sprzet_id.upper(), {
+                    'zdjecie_glowne_url': urls[0],
+                    'zdjecia_lista_url': urls
+                }, db=db)
+                print(f"✅ {sprzet_id} zaktualizowany.")
+                count += 1
+            except SprzetRenameInProgress as e:
+                print(f"⚠️ {sprzet_id} pominięty: {e}")
     print(f"--- Zakończono. Zaktualizowano {count} elementów. ---")
 
 if __name__ == '__main__':

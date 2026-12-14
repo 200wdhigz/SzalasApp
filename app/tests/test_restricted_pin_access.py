@@ -20,6 +20,8 @@ from src.db_firestore import (
 )
 
 class RestrictedPinAccessTestCase(unittest.TestCase):
+    test_pin = 'Ab3!Cd4@Ef5#Gh6?'
+
     def setUp(self):
         self.app = create_app()
         self.app.config['TESTING'] = True
@@ -30,7 +32,7 @@ class RestrictedPinAccessTestCase(unittest.TestCase):
 
         # Ustawienie testowego PINu
         with self.app.app_context():
-            update_config(view_pin='123456', pin_auto_rotate=False)
+            update_config(view_pin=self.test_pin, pin_auto_rotate=False)
             # Dodaj testowy sprzęt
             self.sprzet_id = "TEST_RESTRICT"
             add_item(COLLECTION_SPRZET, {
@@ -86,7 +88,7 @@ class RestrictedPinAccessTestCase(unittest.TestCase):
                 pass
 
     def _login_via_pin(self):
-        return self.client.post('/pin', data={'pin': '123456'}, follow_redirects=True)
+        return self.client.post('/pin', data={'pin': self.test_pin}, follow_redirects=True)
 
     def test_pin_user_cannot_access_lists(self):
         """PIN user should NOT access lists of equipment, summary, and defects."""

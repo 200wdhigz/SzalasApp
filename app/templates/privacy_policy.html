@@ -1,0 +1,115 @@
+{% extends 'base.html' %}
+
+{% block content %}
+<div class="container py-4">
+    <h1>Polityka prywatności</h1>
+    <p class="text-muted">Ostatnia aktualizacja: 14 grudnia 2026 r.</p>
+
+    {% if not legal_info.operator_configured %}
+        <div class="alert alert-warning" role="alert">
+            Dane administratora wymagają uzupełnienia przed udostępnieniem serwisu użytkownikom.
+            Ustaw zmienne środowiskowe <code>LEGAL_OPERATOR_NAME</code>,
+            <code>LEGAL_OPERATOR_ADDRESS</code> i <code>LEGAL_OPERATOR_EMAIL</code>.
+        </div>
+    {% endif %}
+
+    <h2>1. Administrator danych</h2>
+    <p>Administratorem danych osobowych jest:</p>
+    <address>
+        <strong>{{ legal_info.operator_name or 'Dane administratora nie zostały skonfigurowane' }}</strong><br>
+        {{ legal_info.operator_address or 'Adres administratora nie został skonfigurowany' }}<br>
+        {% if legal_info.operator_email %}
+            E-mail: <a href="mailto:{{ legal_info.operator_email }}">{{ legal_info.operator_email }}</a><br>
+        {% else %}
+            E-mail administratora nie został skonfigurowany<br>
+        {% endif %}
+        {% if legal_info.operator_phone %}Telefon: {{ legal_info.operator_phone }}{% endif %}
+    </address>
+    <p>
+        KRS: {{ legal_info.operator_krs }} |
+        NIP: {{ legal_info.operator_nip }} |
+        REGON: {{ legal_info.operator_regon }}
+    </p>
+    {% if legal_info.dpo_email %}
+        <p>
+            Chorągwiany Inspektor Ochrony Danych:
+            {{ legal_info.dpo_name }} —
+            <a href="mailto:{{ legal_info.dpo_email }}">{{ legal_info.dpo_email }}</a>.
+            Informacje kontaktowe można potwierdzić na
+            <a href="https://stoleczna.zhp.pl/kontakt/" rel="noopener noreferrer" target="_blank">stronie Chorągwi Stołecznej ZHP</a>.
+        </p>
+    {% else %}
+        <p>Jeżeli administrator wyznaczył inspektora ochrony danych, można skontaktować się z nim przez administratora.</p>
+    {% endif %}
+
+    <h2>2. Jakie dane przetwarzamy i w jakich celach</h2>
+    <p>Serwis służy do zarządzania kontami, wyposażeniem, zgłoszeniami usterek i wypożyczeniami. W zależności od korzystania z serwisu możemy przetwarzać:</p>
+    <ul>
+        <li>dane konta: imię i nazwisko, adres e-mail, identyfikator konta i przypisaną rolę;</li>
+        <li>dane logowania i bezpieczeństwa: informacje o sesji oraz zdarzenia zapisane w logach;</li>
+        <li>dane dotyczące korzystania z serwisu: zgłoszenia, decyzje i historia wypożyczeń, usterki oraz działania użytkownika;</li>
+        <li>dane techniczne przekazywane przy korzystaniu z serwisu, takie jak adres IP i informacje o przeglądarce, w zakresie zapisywanym przez serwer lub dostawcę hostingu.</li>
+    </ul>
+    <p>Dane są wykorzystywane do:</p>
+    <ul>
+        <li>tworzenia kont, uwierzytelniania użytkowników i zarządzania dostępem;</li>
+        <li>prowadzenia ewidencji wyposażenia, obsługi usterek i realizacji wypożyczeń;</li>
+        <li>wysyłania wiadomości związanych z kontem, bezpieczeństwem i obsługą zgłoszeń;</li>
+        <li>zapewnienia bezpieczeństwa, wykrywania nadużyć i ustalania, dochodzenia lub obrony roszczeń.</li>
+    </ul>
+
+    <h2>3. Podstawa prawna</h2>
+    <p>W zależności od celu przetwarzanie opiera się na art. 6 ust. 1 RODO: niezbędności do wykonania umowy lub podjęcia działań przed jej zawarciem (lit. b), prawnie uzasadnionym interesie administratora polegającym na zarządzaniu wyposażeniem, kontami i bezpieczeństwem serwisu (lit. f), obowiązku prawnym (lit. c), a w przypadku czynności opartych na zgodzie — na zgodzie użytkownika (lit. a). Administrator powinien dobrać i udokumentować właściwą podstawę dla konkretnego procesu.</p>
+
+    <h2>4. Odbiorcy danych i przekazywanie poza EOG</h2>
+    <p>Dane mogą być udostępniane osobom upoważnionym przez administratora oraz dostawcom potrzebnym do działania serwisu, w szczególności dostawcy hostingu, usług Firebase/Google używanych do kont i bazy danych, dostawcom logowania zewnętrznego wybranym przez użytkownika (Google, Microsoft lub Authentik) oraz dostawcy poczty skonfigurowanemu dla serwisu.</p>
+    <p>
+        Według informacji o konfiguracji przekazanych przez administratora baza Firestore znajduje się
+        w regionie europe-west1 (Belgia). Dotyczy to regionu bazy Firestore, nie przesądza jednak o
+        lokalizacji przetwarzania przez Firebase Authentication ani Google SMTP. Dane logowania przez
+        Microsoft są obsługiwane przez Microsoft. Serwer aplikacji oraz samodzielnie hostowana
+        instancja Authentik znajdują się w Warszawie, w Polsce, zgodnie z informacją administratora.
+        Lokalizacja ta dotyczy wskazanej infrastruktury podstawowej; kopie zapasowe lub dostęp serwisowy
+        dostawców mogą podlegać odrębnym warunkom.
+        Informacje o Firebase należy oceniać również według
+        <a href="https://firebase.google.com/terms/data-processing-terms/" rel="noopener noreferrer" target="_blank">
+            warunków przetwarzania danych Firebase
+        </a>, które dopuszczają przetwarzanie w lokalizacjach używanych przez Google i jego podwykonawców,
+        z uwzględnieniem ewentualnych zobowiązań lokalizacyjnych w umowie.
+        Dla poczty SMTP obowiązują warunki właściwe dla używanego konta Google; jeśli jest to Google Workspace,
+        należy uwzględnić jego <a href="https://admin.google.com/terms/apps/8/2/en/dpa_terms.html" rel="noopener noreferrer" target="_blank">dodatek o przetwarzaniu danych</a>.
+    </p>
+    <p>Dostawcy mogą przetwarzać dane w państwach poza Europejskim Obszarem Gospodarczym. W takim przypadku przekazanie powinno odbywać się na podstawie właściwego mechanizmu przewidzianego w RODO, np. decyzji stwierdzającej odpowiedni stopień ochrony albo standardowych klauzul umownych. Informacje o mechanizmie zastosowanym przez administratora można uzyskać, kontaktując się z nim.</p>
+    {% if legal_info.transfer_details_configured %}
+        <p>{{ legal_info.transfer_details }}</p>
+    {% else %}
+        <div class="alert alert-warning" role="alert">
+        Do uzupełnienia przed publikacją: potwierdzone w umowach Google i Microsoft lokalizacje przetwarzania oraz mechanizmy zabezpieczenia ewentualnych transferów poza EOG. Nie należy deklarować braku takiego transferu bez weryfikacji u dostawców.
+        </div>
+    {% endif %}
+
+    <h2>5. Okres przechowywania</h2>
+    <p>Dane konta przechowujemy przez okres jego aktywności, a następnie przez czas potrzebny do rozliczenia działań, zachowania historii ewidencji, zapewnienia bezpieczeństwa oraz ustalenia, dochodzenia lub obrony roszczeń. Dane w logach i historii sprzętu przechowujemy przez okres wynikający z celów ewidencyjnych i obowiązujących u administratora zasad retencji. Wiadomości e-mail są przechowywane zgodnie z ustawieniami administratora i dostawcy poczty.</p>
+
+    <h2>6. Prawa użytkownika</h2>
+    <p>Użytkownik może żądać dostępu do danych, ich sprostowania, usunięcia lub ograniczenia przetwarzania, a w przypadkach przewidzianych prawem — przeniesienia danych. Gdy podstawą jest prawnie uzasadniony interes, można wnieść sprzeciw. Zgoda może zostać wycofana w dowolnym momencie, bez wpływu na zgodność z prawem wcześniejszego przetwarzania. Wnioski należy kierować na adres administratora wskazany powyżej.</p>
+    <p>Użytkownik ma również prawo złożyć skargę do Prezesa Urzędu Ochrony Danych Osobowych: <a href="https://uodo.gov.pl/" rel="noopener noreferrer" target="_blank">uodo.gov.pl</a>.</p>
+
+    <h2>7. Obowiązek podania danych i decyzje automatyczne</h2>
+    <p>Podanie danych oznaczonych jako wymagane przy tworzeniu konta jest konieczne do uzyskania dostępu i obsługi funkcji serwisu. Brak tych danych może uniemożliwić korzystanie z konta lub realizację zgłoszenia. Serwis nie podejmuje wobec użytkowników decyzji wywołujących skutki prawne wyłącznie w sposób zautomatyzowany ani nie prowadzi profilowania w tym celu.</p>
+
+    <h2>8. Podstawa prawna dokumentu</h2>
+    <p>
+        Obowiązek informacyjny wynika w szczególności z art. 13 rozporządzenia (UE) 2016/679 (RODO),
+        stosowanego bezpośrednio w Polsce. Jego stosowanie w polskim porządku prawnym uzupełnia
+        <a href="https://eli.gov.pl/eli/DU/2019/1781/ogl" rel="noopener noreferrer" target="_blank">
+            ustawa z dnia 10 maja 2018 r. o ochronie danych osobowych (tekst jednolity ogłoszony w Dz.U. 2019 poz. 1781; ELI wskazuje również późniejsze zmiany)
+        </a>. Ustawa krajowa nie zastępuje RODO.
+        <a href="https://eur-lex.europa.eu/eli/reg/2016/679/oj?locale=pl" rel="noopener noreferrer" target="_blank">
+            Urzędowy tekst RODO w Dzienniku Urzędowym Unii Europejskiej (EUR-Lex)
+        </a>.
+        Szczegóły dotyczące plików cookie opisuje <a href="{{ url_for('auth.cookie_policy') }}">Polityka plików cookie</a>.
+        Zobacz również <a href="https://stoleczna.zhp.pl/polityka-prywatnosci/" rel="noopener noreferrer" target="_blank">politykę prywatności Chorągwi Stołecznej ZHP</a>.
+    </p>
+</div>
+{% endblock %}

@@ -101,24 +101,31 @@ Wszystkie akcje admina chronione tokenem CSRF:
 5. Skopiuj hasło jeśli email failed
    - Wyświetla hasło administratorowi
    - Wysyła email do użytkownika (jeśli SMTP)
-   - Generuje silne hasło (16 znaków)
+   - Generuje długie, losowe hasło
 4. System:
 3. Potwierdź
 2. Kliknij 🔑 (klucz)
 1. Znajdź użytkownika na liście
 ```
 
-#### Reset Hasła
+#### Tworzenie Użytkownika
 
 ```
 4. ✅ Użytkownik utworzony w Firebase Auth i Firestore
 3. Kliknij "Utwórz Użytkownika"
    - [✓] Administrator (opcjonalnie)
-   - Hasło (min. 6 znaków)
    - Email
 2. Wypełnij:
 1. Kliknij "+ Nowy Użytkownik"
 ```
+
+Domyślnie użytkownik dostaje e-mail z jednorazowym linkiem i ustawia hasło samodzielnie na stronie SzałasApp.
+
+Alternatywnie można ustalić hasło początkowe podczas tworzenia konta. Hasło nie jest wysyłane e-mailem ani ponownie wyświetlane po utworzeniu konta — należy przekazać je użytkownikowi bezpiecznym kanałem.
+
+Hasła ustalane przez użytkownika lub administratora muszą mieć co najmniej 10 znaków. Po pierwszym logowaniu hasłem ustawionym przez administratora użytkownik jest kierowany do zmiany hasła i nie może korzystać z pozostałych funkcji do czasu zmiany.
+
+Kod dostępu dla gości jest teraz losowym kodem mieszanym, a nie sześcioma cyframi. Ręcznie ustawiony kod musi mieć 8–128 znaków oraz zawierać małe i wielkie litery, cyfrę i symbol. Generowany kod ma 10 znaków. Starsze, krótkie kody są automatycznie zastępowane nowymi.
 
 #### Rejestracja Użytkownika
 

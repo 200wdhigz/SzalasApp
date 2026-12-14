@@ -1,6 +1,21 @@
 // PWA Installation Handler
 let deferredPrompt;
 const installButton = document.getElementById('pwa-install-button');
+const PWA_INSTALL_COLLAPSE_DELAY_MS = 15000;
+const installUserId = installButton?.dataset.userId;
+const loginStartedAt = Number(installButton?.dataset.loginTime) || Date.now();
+let collapseScheduled = false;
+
+function showInstallButton() {
+  if (!installButton) return;
+  installButton.style.display = 'inline-flex';
+  if (!installUserId || collapseScheduled) return;
+  collapseScheduled = true;
+  const elapsed = Date.now() - loginStartedAt;
+  window.setTimeout(() => {
+    installButton.classList.add('pwa-install-icon-only');
+  }, Math.max(0, PWA_INSTALL_COLLAPSE_DELAY_MS - elapsed));
+}
 
 // Nasłuchuj na zdarzenie beforeinstallprompt
 window.addEventListener('beforeinstallprompt', (e) => {
@@ -10,9 +25,7 @@ window.addEventListener('beforeinstallprompt', (e) => {
   deferredPrompt = e;
 
   // Pokaż przycisk instalacji (jeśli istnieje)
-  if (installButton) {
-    installButton.style.display = 'block';
-  }
+  showInstallButton();
 
   console.log('PWA: Install prompt available');
 });

@@ -147,3 +147,75 @@ def test_qr_page_endpoint_returns_html(app):
     body = resp.data.decode('utf-8')
     assert '/sprzet/X1/qrcode' in body
 
+
+def test_warehouse_card_uses_wider_gallery_layout(app):
+    from flask import render_template
+
+    with app.test_request_context('/sprzet/MAG_OBOZ'):
+        html = render_template(
+            'sprzet_card.html',
+            sprzet={
+                'id': 'MAG_OBOZ',
+                'nazwa': 'Oboz',
+                'category': 'magazyn',
+                'gps_lat': 50.0,
+                'gps_lng': 20.0,
+                'zdjecia_lista_url': [],
+            },
+            usterki=[],
+            logs=[],
+            loans=[],
+            active_loan=None,
+            loan_unavailable=False,
+            qr_url_base='https://200wdhigz.github.io',
+            qr_assignments=[],
+            return_query='',
+            IS_QUARTERMASTER=False,
+            is_debug=False,
+        )
+
+    assert 'warehouse-carousel' in html
+    assert 'col-lg-7' in html
+    assert 'col-lg-5' in html
+
+
+def test_log_macro_renders_diff_outside_table(app):
+    from flask import render_template
+
+    with app.test_request_context('/logi'):
+        html = render_template(
+            'logs.html',
+            logs=[{
+                'id': 'log-1',
+                'timestamp': '2026-11-18 01:51',
+                'user_id': 'u1',
+                'user_name': 'Filip',
+                'action': 'qr_assign',
+                'target_type': 'sprzet',
+                'target_id': 'DD29',
+                'before': {'assigned_qr_codes': []},
+                'after': {'assigned_qr_codes': ['RURRPMZ9YDZCU3']},
+                'details': {'qr_code': 'RURRPMZ9YDZCU3'},
+            }],
+            IS_QUARTERMASTER=False,
+            total_logs=1,
+            total_pages=1,
+            page=1,
+        )
+
+    assert 'log-details-row' in html
+    assert 'log-json-grid' in html
+    assert 'log-json' in html
+    assert 'syncScroll(left, right)' in html
+    assert "left.addEventListener('scroll'" in html
+    assert "right.addEventListener('scroll'" in html
+    assert 'Przypisano QR' in html
+    assert 'RURRPMZ9YDZCU3' in html
+    assert 'log-removed-line' in html
+    assert 'log-added-line' in html
+    assert 'Usunięto zmienną' in html or 'usunięto zmienną' in html
+    assert 'log-linked-line' in html
+    assert "addEventListener('mouseenter'" in html
+    assert 'rgba(255, 193, 7, 0.28)' in html
+    assert "addEventListener('click'" in html
+    assert 'targetContainer.scrollTo' in html

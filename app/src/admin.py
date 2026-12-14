@@ -2,12 +2,17 @@ from flask import Blueprint, render_template, request, redirect, url_for, flash,
 from urllib.parse import urlparse
 from firebase_admin import auth as firebase_auth
 import secrets
-import string
 import os
+import html
 from datetime import datetime, timedelta
 from time import perf_counter, time
 
-from .auth import admin_required, quartermaster_required, rotate_pin_if_due
+from .auth import (
+    admin_required, quartermaster_required, rotate_pin_if_due,
+    generate_password_action_url, password_policy_error,
+    is_valid_view_pin,
+)
+from .email_utils import email_button, render_branded_email, send_email
 from .db_firestore import (
     get_all_logs, add_log, restore_item, get_config, update_config
 )
@@ -151,22 +156,41 @@ def users_list():
 def user_new():
     """Rejestruje nowego użytkownika."""
     if request.method == 'POST':
+        if not validate_csrf_token():
+            return redirect(url_for('admin.users_list'))
+
         email = request.form.get('email', '').strip()
-        password = request.form.get('password', '').strip()
         first_name = request.form.get('first_name', '').strip()
         last_name = request.form.get('last_name', '').strip()
         role = request.form.get('role', 'reporter')
         is_admin = role == 'admin'
+        password_method = request.form.get('password_method', 'email_link')
+        password = request.form.get('password', '')
         
-        if not email or not password:
-            flash('Email i hasło są wymagane.', 'danger')
-            return render_template('admin/user_new.html')
+        if not email:
+            flash('Email jest wymagany.', 'danger')
+            return render_template(
+                'admin/user_new.html',
+                selected_password_method=password_method,
+            )
+        if password_method not in ('email_link', 'preset_password'):
+            flash('Wybierz prawidłowy sposób ustawienia hasła.', 'danger')
+            return render_template(
+                'admin/user_new.html',
+                selected_password_method='email_link',
+            )
+        password_error = password_policy_error(password) if password_method == 'preset_password' else None
+        if password_error:
+            flash(password_error, 'danger')
+            return render_template(
+                'admin/user_new.html',
+                selected_password_method=password_method,
+            )
         
         try:
-            # Utwórz użytkownika w Firebase Auth
             fb_user = firebase_auth.create_user(
                 email=email,
-                password=password,
+                password=password if password_method == 'preset_password' else secrets.token_urlsafe(32),
                 disabled=False
             )
             
@@ -178,19 +202,90 @@ def user_new():
             
             # Utwórz dokument użytkownika w Firestore
             create_user(fb_user.uid, email, is_admin=is_admin, role=role, active=True,
-                       first_name=first_name or None, last_name=last_name or None)
-
-            flash(f'Użytkownik {email} został pomyślnie utworzony.', 'success')
-            return redirect(url_for('admin.users_list'))
-        
+                       first_name=first_name or None, last_name=last_name or None,
+                       must_change_password=password_method == 'preset_password')
         except firebase_auth.EmailAlreadyExistsError:
             flash('Użytkownik z tym adresem email już istnieje.', 'danger')
+            return render_template('admin/user_new.html')
         except Exception as e:
             flash(f'Wystąpił błąd podczas tworzenia użytkownika: {str(e)}', 'danger')
-        
-        return render_template('admin/user_new.html')
+            return render_template('admin/user_new.html')
+
+        try:
+            display_name = ' '.join(part for part in (first_name, last_name) if part) or email
+            safe_name = html.escape(display_name)
+            base_url = os.getenv('BASE_URL', 'http://localhost:5000').rstrip('/')
+            login_url = f'{base_url}/login'
+            if password_method == 'email_link':
+                reset_link = generate_password_action_url(email)
+                password_html = (
+                    '<p>Ustaw własne hasło na stronie SzałasApp, klikając przycisk poniżej. '
+                    'Link działa jednorazowo i przez ograniczony czas.</p>'
+                    + email_button('Ustaw własne hasło', reset_link)
+                    + '<p style="font-size:13px;color:#66736d;">Jeśli przycisk nie działa, skopiuj ten adres do przeglądarki:<br>'
+                    f'<a href="{html.escape(reset_link, quote=True)}" style="color:#176b53;word-break:break-all;">'
+                    f'{html.escape(reset_link)}</a></p>'
+                )
+                password_text = (
+                    'Ustaw własne hasło za pomocą tego jednorazowego linku:\n'
+                    f'{reset_link}\n\n'
+                )
+                preheader = 'Ustaw własne hasło do nowego konta.'
+            else:
+                password_html = (
+                    '<p>Administrator utworzył dla Ciebie konto i przekaże Ci hasło osobnym, bezpiecznym kanałem. '
+                    'Po pierwszym logowaniu trzeba będzie je zmienić.</p>'
+                )
+                password_text = (
+                    'Administrator przekaże Ci hasło osobnym, bezpiecznym kanałem. '
+                    'Po pierwszym logowaniu trzeba będzie je zmienić.\n\n'
+                )
+                preheader = 'Twoje konto w SzałasApp zostało utworzone.'
+
+            welcome_html = (
+                f'<p>Cześć {safe_name},</p>'
+                '<p>Administrator utworzył dla Ciebie konto w SzałasApp.</p>'
+                + password_html
+                + '<p>Do aplikacji możesz przejść tutaj: '
+                f'<a href="{html.escape(login_url, quote=True)}" style="color:#176b53;">Zaloguj się</a>.</p>'
+            )
+            send_email(
+                [email],
+                'Konto w SzałasApp zostało utworzone',
+                (
+                    f'Cześć {display_name},\n\n'
+                    'Administrator utworzył dla Ciebie konto w SzałasApp.\n'
+                    + password_text
+                    + f'Adres logowania: {login_url}\n'
+                ),
+                render_branded_email(
+                    'Witamy w SzałasApp',
+                    welcome_html,
+                    preheader=preheader,
+                ),
+            )
+        except Exception:
+            current_app.logger.exception('Konto %s utworzono, ale nie udało się wysłać maila powitalnego.', email)
+            flash(
+                (
+                    f'Użytkownik {email} został utworzony, ale nie udało się wysłać wiadomości z instrukcją ustawienia hasła.'
+                    if password_method == 'email_link'
+                    else f'Użytkownik {email} został utworzony, ale nie udało się wysłać wiadomości powitalnej.'
+                ),
+                'warning',
+            )
+        else:
+            flash(
+                (
+                    f'Użytkownik {email} został utworzony. Wysłano wiadomość z linkiem do ustawienia hasła.'
+                    if password_method == 'email_link'
+                    else f'Użytkownik {email} został utworzony. Przekaż mu ustalone hasło bezpiecznym kanałem.'
+                ),
+                'success',
+            )
+        return redirect(url_for('admin.users_list'))
     
-    return render_template('admin/user_new.html')
+    return render_template('admin/user_new.html', selected_password_method='email_link')
 
 
 @admin_bp.route('/users/<user_id>/edit', methods=['GET', 'POST'])
@@ -651,14 +746,14 @@ def user_reset_password(user_id):
         return redirect(url_for('admin.users_list'))
     
     try:
-        # Generuj nowe losowe hasło z większą złożonością
-        alphabet = string.ascii_letters + string.digits + '!@#$%^&*'
-        new_password = ''.join(secrets.choice(alphabet) for _ in range(16))
+        new_password = secrets.token_urlsafe(32)
+        user = get_user_by_uid(user_id)
+        if not user:
+            raise ValueError('Nie znaleziono danych użytkownika.')
         
+        update_user(user_id, must_change_password=True)
         # Zaktualizuj hasło w Firebase Auth
         firebase_auth.update_user(user_id, password=new_password)
-        
-        user = get_user_by_uid(user_id)
         user_email = user.get("email", "")
 
         # Wyślij email z nowym hasłem
@@ -686,26 +781,6 @@ def user_reset_password(user_id):
 
 def send_password_reset_email(email, new_password):
     """Wysyła email z nowym hasłem do użytkownika."""
-    import smtplib
-    from email.mime.text import MIMEText
-    from email.mime.multipart import MIMEMultipart
-
-    smtp_host = os.getenv('SMTP_HOST', 'smtp.gmail.com')
-    smtp_port = int(os.getenv('SMTP_PORT', '587'))
-    smtp_user = os.getenv('SMTP_USER')
-    smtp_password = os.getenv('SMTP_PASSWORD')
-    from_email = os.getenv('FROM_EMAIL', smtp_user)
-
-    if not smtp_user or not smtp_password:
-        raise Exception('SMTP credentials not configured')
-
-    # Twórz wiadomość
-    msg = MIMEMultipart('alternative')
-    msg['Subject'] = 'Twoje hasło zostało zresetowane - Panel Kwatermistrza'
-    msg['From'] = from_email
-    msg['To'] = email
-
-    # Tekst wiadomości
     text = f"""
 Witaj,
 
@@ -713,7 +788,7 @@ Twoje hasło do Panelu Kwatermistrza zostało zresetowane przez administratora.
 
 Twoje nowe hasło: {new_password}
 
-Zalecamy zmianę tego hasła po zalogowaniu w ustawieniach konta.
+Przy pierwszym logowaniu musisz zmienić to hasło w ustawieniach konta.
 
 Aby się zalogować, odwiedź: {os.getenv('BASE_URL', 'http://localhost:5000')}/login
 
@@ -721,36 +796,28 @@ Pozdrawiamy,
 Panel Kwatermistrza
 """
 
-    html = f"""
-<html>
-<head></head>
-<body>
-    <h2>Twoje hasło zostało zresetowane</h2>
-    <p>Witaj,</p>
-    <p>Twoje hasło do <strong>Panelu Kwatermistrza</strong> zostało zresetowane przez administratora.</p>
-    <div style="background-color: #f0f0f0; padding: 15px; margin: 20px 0; border-left: 4px solid #007bff;">
-        <strong>Twoje nowe hasło:</strong><br>
-        <code style="font-size: 16px; color: #d63384;">{new_password}</code>
-    </div>
-    <p><strong>Zalecamy zmianę tego hasła po zalogowaniu w ustawieniach konta.</strong></p>
-    <p>Aby się zalogować, kliknij tutaj: <a href="{os.getenv('BASE_URL', 'http://localhost:5000')}/login">Zaloguj się</a></p>
-    <hr>
-    <p style="color: #666; font-size: 12px;">Pozdrawiamy,<br>Panel Kwatermistrza</p>
-</body>
-</html>
-"""
-
-    part1 = MIMEText(text, 'plain')
-    part2 = MIMEText(html, 'html')
-
-    msg.attach(part1)
-    msg.attach(part2)
-
-    # Wyślij email
-    with smtplib.SMTP(smtp_host, smtp_port) as server:
-        server.starttls()
-        server.login(smtp_user, smtp_password)
-        server.send_message(msg)
+    login_url = f"{os.getenv('BASE_URL', 'http://localhost:5000').rstrip('/')}/login"
+    password_html = (
+        '<p>Witaj,</p>'
+        '<p>Twoje hasło do <strong>Panelu Kwatermistrza</strong> zostało zresetowane przez administratora.</p>'
+        '<div style="padding:16px 18px;margin:20px 0;background-color:#f2f5f3;'
+        'border-left:4px solid #176b53;border-radius:4px;">'
+        '<strong>Twoje nowe hasło:</strong><br>'
+        f'<code style="display:inline-block;margin-top:6px;font-size:17px;color:#174c3b;">{html.escape(new_password)}</code>'
+        '</div>'
+        '<p><strong>Przy pierwszym logowaniu musisz zmienić to hasło w ustawieniach konta.</strong></p>'
+        + email_button('Przejdź do logowania', login_url)
+    )
+    send_email(
+        [email],
+        'Twoje hasło zostało zresetowane - Panel Kwatermistrza',
+        text,
+        render_branded_email(
+            'Hasło zostało zresetowane',
+            password_html,
+            preheader='Administrator zresetował hasło do Twojego konta.',
+        ),
+    )
 
 
 @admin_bp.route('/users/sync', methods=['POST'])
@@ -858,6 +925,10 @@ def settings():
              return redirect(url_for('admin.settings'))
 
         update_data = {'pin_auto_rotate': auto_rotate}
+        update_data['loan_request_notify_roles'] = {
+            'admin': request.form.get('loan_request_notify_admin') == 'on',
+            'quartermaster': request.form.get('loan_request_notify_quartermaster') == 'on',
+        }
 
         # Validate photo settings
         try:
@@ -911,8 +982,11 @@ def settings():
             update_data['pin_next_rotate_at'] = None
 
         if pin:
-            if not pin.isdigit() or len(pin) != 6:
-                flash('PIN musi składać się z 6 cyfr.', 'danger')
+            if not is_valid_view_pin(pin):
+                flash(
+                    'Kod dostępu musi mieć od 8 do 128 znaków oraz zawierać małe i wielkie litery, cyfrę i symbol.',
+                    'danger',
+                )
                 return redirect(url_for('admin.settings'))
             update_data['view_pin'] = pin
             from .db_firestore import _warsaw_now
@@ -944,5 +1018,19 @@ def settings():
     config = get_config()
     owners = get_list_setting('owners')
     magazyny_names = get_list_setting('magazyny_names')
-    return render_template('admin/settings.html', config=config, owners=owners, magazyny_names=magazyny_names)
+    role_notifications = config.get('loan_request_notify_roles')
+    if not isinstance(role_notifications, dict):
+        role_notifications = {'admin': True, 'quartermaster': False}
+    else:
+        role_notifications = {
+            'admin': bool(role_notifications.get('admin', True)),
+            'quartermaster': bool(role_notifications.get('quartermaster', False)),
+        }
+    return render_template(
+        'admin/settings.html',
+        config=config,
+        owners=owners,
+        magazyny_names=magazyny_names,
+        role_notifications=role_notifications,
+    )
 

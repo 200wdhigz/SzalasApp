@@ -1,4 +1,4 @@
-from flask import Blueprint, request, redirect, url_for, flash, session, render_template
+from flask import Blueprint, current_app, request, redirect, url_for, flash, session, render_template
 import os
 import secrets
 import requests
@@ -9,10 +9,11 @@ from . import GOOGLE_API_KEY
 from .db_users import (
     get_user_by_google_id, get_user_by_microsoft_id, get_user_by_authentik_id, get_user_by_uid,
     create_user, link_google_account, link_microsoft_account, link_authentik_account,
-    unlink_google_account, unlink_microsoft_account, unlink_authentik_account, update_user_name
+    unlink_google_account, unlink_microsoft_account, unlink_authentik_account, update_user_name,
+    update_user,
 )
 from .db_firestore import get_logs_by_user
-from .auth import login_required
+from .auth import full_login_required, login_required, password_policy_error
 
 oauth_bp = Blueprint('oauth', __name__, url_prefix='/auth')
 
@@ -176,6 +177,7 @@ def google_callback():
             session['is_admin'] = user.get('is_admin', False)
             session['user_role'] = user.get('role', 'admin' if session['is_admin'] else 'reporter')
             session['user_name'] = f"{user.get('first_name', '')} {user.get('last_name', '')}".strip() or user.get('email')
+            session['must_change_password'] = bool(user.get('must_change_password', False))
             flash('Pomyślnie zalogowano przez Google!', 'success')
             return redirect(url_for('views.sprzet_list'))
         else:
@@ -309,6 +311,7 @@ def microsoft_callback():
             session['is_admin'] = user.get('is_admin', False)
             session['user_role'] = user.get('role', 'admin' if session['is_admin'] else 'reporter')
             session['user_name'] = f"{user.get('first_name', '')} {user.get('last_name', '')}".strip() or user.get('email')
+            session['must_change_password'] = bool(user.get('must_change_password', False))
             flash('Pomyślnie zalogowano przez Microsoft!', 'success')
             return redirect(url_for('views.sprzet_list'))
         else:
@@ -436,6 +439,7 @@ def authentik_callback():
             session['is_admin'] = user.get('is_admin', False)
             session['user_role'] = user.get('role', 'admin' if session['is_admin'] else 'reporter')
             session['user_name'] = f"{user.get('first_name', '')} {user.get('last_name', '')}".strip() or user.get('email')
+            session['must_change_password'] = bool(user.get('must_change_password', False))
             flash('Pomyślnie zalogowano przez Authentik!', 'success')
             return redirect(url_for('views.sprzet_list'))
         else:
@@ -465,6 +469,16 @@ def account():
         flash('Nie znaleziono danych użytkownika.', 'danger')
         return redirect(url_for('views.sprzet_list'))
     
+    try:
+        firebase_user = firebase_auth.get_user(user_id)
+        user['has_password_provider'] = any(
+            provider.provider_id == 'password'
+            for provider in (firebase_user.provider_data or [])
+        )
+    except Exception:
+        current_app.logger.exception('Nie udało się sprawdzić metod logowania użytkownika.')
+        user['has_password_provider'] = True
+
     logs = get_logs_by_user(user_id)
     return render_template('account.html', user=user, logs=logs)
 
@@ -574,46 +588,63 @@ def change_email():
 
 
 @oauth_bp.route('/account/change-password', methods=['POST'])
-@login_required
+@full_login_required
 def change_password():
     """Zmienia hasło użytkownika."""
     if not validate_csrf_token():
         return redirect(url_for('oauth.account'))
 
     user_id = session.get('user_id')
-    current_password = request.form.get('current_password', '').strip()
-    new_password = request.form.get('new_password', '').strip()
-    confirm_password = request.form.get('confirm_password', '').strip()
+    current_password = request.form.get('current_password', '')
+    new_password = request.form.get('new_password', '')
+    confirm_password = request.form.get('confirm_password', '')
 
-    if not current_password or not new_password or not confirm_password:
-        flash('Wszystkie pola są wymagane.', 'danger')
+    if not new_password or not confirm_password:
+        flash('Podaj nowe hasło i jego potwierdzenie.', 'danger')
         return redirect(url_for('oauth.account'))
 
     if new_password != confirm_password:
         flash('Nowe hasła nie pasują do siebie.', 'danger')
         return redirect(url_for('oauth.account'))
 
-    if len(new_password) < 6:
-        flash('Nowe hasło musi mieć co najmniej 6 znaków.', 'danger')
+    if new_password == current_password:
+        flash('Nowe hasło musi różnić się od obecnego hasła.', 'danger')
+        return redirect(url_for('oauth.account'))
+
+    policy_error = password_policy_error(new_password)
+    if policy_error:
+        flash(policy_error, 'danger')
         return redirect(url_for('oauth.account'))
 
     try:
-        # Najpierw zweryfikuj aktualne hasło
         user = get_user_by_uid(user_id)
-        auth_url = f"https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key={GOOGLE_API_KEY}"
+        if not user:
+            flash('Nie znaleziono danych użytkownika.', 'danger')
+            return redirect(url_for('auth.login'))
+        firebase_user = firebase_auth.get_user(user_id)
+        has_password_provider = any(
+            provider.provider_id == 'password'
+            for provider in (firebase_user.provider_data or [])
+        )
+        if has_password_provider and not session.get('must_change_password'):
+            if not current_password:
+                flash('Podaj obecne hasło.', 'danger')
+                return redirect(url_for('oauth.account'))
+            auth_url = f"https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key={GOOGLE_API_KEY}"
+            response = requests.post(auth_url, json={
+                'email': user.get('email'),
+                'password': current_password,
+                'returnSecureToken': True
+            }, timeout=15)
 
-        response = requests.post(auth_url, json={
-            'email': user.get('email'),
-            'password': current_password,
-            'returnSecureToken': True
-        })
-
-        if response.status_code != 200:
-            flash('Nieprawidłowe obecne hasło.', 'danger')
-            return redirect(url_for('oauth.account'))
+            if response.status_code != 200:
+                flash('Nieprawidłowe obecne hasło.', 'danger')
+                return redirect(url_for('oauth.account'))
 
         # Zaktualizuj hasło w Firebase Auth
         firebase_auth.update_user(user_id, password=new_password)
+        update_user(user_id, must_change_password=False)
+        session['must_change_password'] = False
 
         flash('Hasło zostało pomyślnie zmienione.', 'success')
 

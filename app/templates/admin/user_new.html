@@ -9,6 +9,7 @@
                 </div>
                 <div class="card-body">
                     <form method="POST">
+                        <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
                         <div class="mb-3">
                             <label for="email" class="form-label">Email:</label>
                             <input type="email" id="email" name="email" class="form-control" required
@@ -16,10 +17,27 @@
                         </div>
 
                         <div class="mb-3">
-                            <label for="password" class="form-label">Hasło:</label>
-                            <input type="password" id="password" name="password" class="form-control" required
-                                   placeholder="Hasło" minlength="6">
-                            <small class="form-text text-muted">Minimalna długość hasła: 6 znaków</small>
+                            <label for="password_method" class="form-label">Sposób ustawienia hasła</label>
+                            <select class="form-select" id="password_method" name="password_method" required>
+                                <option value="email_link"
+                                        {% if selected_password_method == 'email_link' %}selected{% endif %}>
+                                    Wyślij link do ustawienia hasła
+                                </option>
+                                <option value="preset_password"
+                                        {% if selected_password_method == 'preset_password' %}selected{% endif %}>
+                                    Ustaw hasło podczas tworzenia konta
+                                </option>
+                            </select>
+                        </div>
+
+                        <div class="mb-3" id="preset-password-field" hidden>
+                            <label for="password" class="form-label">Hasło początkowe</label>
+                            <input type="password" id="password" name="password" class="form-control"
+                                   minlength="10" maxlength="128" autocomplete="new-password">
+                            <small class="form-text text-muted">
+                                Minimum 10 znaków. Hasło nie zostanie wysłane e-mailem ani ponownie wyświetlone.
+                                Przekaż je użytkownikowi bezpiecznym kanałem.
+                            </small>
                         </div>
 
                         <div class="row">
@@ -46,8 +64,11 @@
 
                         <div class="alert alert-info">
                             <i class="bi bi-info-circle"></i>
-                            <strong>Informacja:</strong> Użytkownik zostanie utworzony z dostępem przez hasło. Może
-                            później powiązać swoje konto z Google lub Microsoft.
+                            <strong>Informacja:</strong>
+                            <span id="password-method-help">
+                                Użytkownik otrzyma e-mail z jednorazowym linkiem do ustawienia hasła na stronie SzałasApp.
+                            </span>
+                            Może później powiązać swoje konto z Google lub Microsoft.
                         </div>
 
                         <div class="d-flex justify-content-between">
@@ -63,4 +84,25 @@
             </div>
         </div>
     </div>
+    <script>
+        document.addEventListener('DOMContentLoaded', function () {
+            const method = document.getElementById('password_method');
+            const passwordField = document.getElementById('preset-password-field');
+            const passwordInput = document.getElementById('password');
+            const help = document.getElementById('password-method-help');
+
+            function updatePasswordMethod() {
+                const usePresetPassword = method.value === 'preset_password';
+                passwordField.hidden = !usePresetPassword;
+                passwordInput.required = usePresetPassword;
+                help.textContent = usePresetPassword
+                    ? 'Administrator ustali hasło i przekaże je użytkownikowi bezpiecznym kanałem.'
+                        + ' Przy pierwszym logowaniu użytkownik będzie musiał je zmienić.'
+                    : 'Użytkownik otrzyma e-mail z jednorazowym linkiem do ustawienia hasła na stronie SzałasApp.';
+            }
+
+            method.addEventListener('change', updatePasswordMethod);
+            updatePasswordMethod();
+        });
+    </script>
 {% endblock %}

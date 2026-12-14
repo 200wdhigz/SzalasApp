@@ -1,16 +1,137 @@
-from flask import Blueprint, render_template, request, redirect, url_for, flash, session
+import html
+import os
+from flask import Blueprint, current_app, render_template, request, redirect, url_for, flash, session
 from functools import wraps
 import requests
 import secrets
+import string
 from firebase_admin import auth
 from datetime import timedelta, datetime
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlencode, urlparse
 
 from . import GOOGLE_API_KEY
 from .db_users import get_user_by_uid, create_user
 from .db_firestore import _warsaw_now, get_config, update_config  # re-export dla testów i spójnego użycia czasu
+from .email_utils import email_button, render_branded_email, send_email
 
 auth_bp = Blueprint('auth', __name__, url_prefix='/')
+
+PASSWORD_MIN_LENGTH = 10
+PASSWORD_MAX_LENGTH = 128
+PIN_MIN_LENGTH = 8
+PIN_MAX_LENGTH = 128
+_PIN_SYMBOLS = '!@#$%^&*()-_=+?'
+_PIN_LOWERCASE = string.ascii_lowercase
+_PIN_UPPERCASE = string.ascii_uppercase
+_PIN_DIGITS = string.digits
+_PIN_ALPHABET = _PIN_LOWERCASE + _PIN_UPPERCASE + _PIN_DIGITS + _PIN_SYMBOLS
+
+
+def password_policy_error(password):
+    """Returns a localized error for passwords that fail the site's baseline policy."""
+    if len(password) < PASSWORD_MIN_LENGTH:
+        return f'Hasło musi mieć co najmniej {PASSWORD_MIN_LENGTH} znaków.'
+    if len(password) > PASSWORD_MAX_LENGTH:
+        return f'Hasło może mieć maksymalnie {PASSWORD_MAX_LENGTH} znaków.'
+
+    normalized = ''.join(character for character in password.casefold() if character.isalnum())
+    if len(set(normalized)) < 5:
+        return 'Wybierz hasło, które nie składa się głównie z powtarzanych znaków.'
+    if any(fragment in normalized for fragment in ('password', 'qwerty', 'letmein', 'welcome', 'szalasapp')):
+        return 'Nie używaj popularnych haseł ani nazwy aplikacji.'
+    return None
+
+
+def is_valid_view_pin(pin):
+    if not isinstance(pin, str) or not PIN_MIN_LENGTH <= len(pin) <= PIN_MAX_LENGTH:
+        return False
+    if any(character not in _PIN_ALPHABET for character in pin):
+        return False
+    return all(
+        any(character in group for character in pin)
+        for group in (_PIN_LOWERCASE, _PIN_UPPERCASE, _PIN_DIGITS, _PIN_SYMBOLS)
+    )
+
+
+def generate_secure_view_pin(length=10):
+    if length < PIN_MIN_LENGTH:
+        raise ValueError(f'Kod dostępu musi mieć co najmniej {PIN_MIN_LENGTH} znaków.')
+    character_groups = (_PIN_LOWERCASE, _PIN_UPPERCASE, _PIN_DIGITS, _PIN_SYMBOLS)
+    characters = [secrets.choice(group) for group in character_groups]
+    characters.extend(secrets.choice(_PIN_ALPHABET) for _ in range(length - len(characters)))
+    secrets.SystemRandom().shuffle(characters)
+    return ''.join(characters)
+
+
+def generate_password_action_url(email):
+    """Tworzy link do ustawienia hasła obsługiwany przez stronę aplikacji."""
+    firebase_link = auth.generate_password_reset_link(email)
+    oob_code = parse_qs(urlparse(firebase_link).query).get('oobCode', [None])[0]
+    if not oob_code:
+        raise ValueError('Link Firebase nie zawiera kodu ustawienia hasła.')
+
+    base_url = (os.getenv('BASE_URL') or 'http://localhost:5000').rstrip('/')
+    query = urlencode({'oobCode': oob_code})
+    return f'{base_url}/password-reset/confirm?{query}'
+
+
+def _submit_password_action(oob_code, new_password=None):
+    if not GOOGLE_API_KEY:
+        current_app.logger.error('Brak GOOGLE_API_KEY przy obsłudze kodu ustawienia hasła.')
+        return None, {}
+
+    payload = {'oobCode': oob_code}
+    if new_password is not None:
+        payload['newPassword'] = new_password
+    try:
+        response = requests.post(
+            f'https://identitytoolkit.googleapis.com/v1/accounts:resetPassword?key={GOOGLE_API_KEY}',
+            json=payload,
+            timeout=10,
+        )
+    except requests.RequestException:
+        current_app.logger.exception('Nie udało się połączyć z Firebase podczas ustawiania hasła.')
+        return None, {}
+
+    try:
+        response_data = response.json()
+    except ValueError:
+        response_data = {}
+    return response.status_code, response_data
+
+
+def _password_action_error_code(response_data):
+    error = response_data.get('error')
+    return str(error.get('message') or '') if isinstance(error, dict) else ''
+
+
+@auth_bp.after_request
+def prevent_password_action_code_referrer(response):
+    if request.endpoint == 'auth.password_reset_confirm':
+        response.headers['Referrer-Policy'] = 'no-referrer'
+    return response
+
+
+@auth_bp.before_app_request
+def require_admin_issued_password_change():
+    if not session.get('must_change_password') or not session.get('user_id'):
+        return None
+
+    allowed_endpoints = {
+        'auth.login',
+        'auth.logout',
+        'auth.password_reset',
+        'auth.password_reset_confirm',
+        'oauth.account',
+        'oauth.change_password',
+        'static',
+    }
+    if request.endpoint in allowed_endpoints:
+        return None
+
+    flash('Dla bezpieczeństwa musisz zmienić hasło przed dalszym korzystaniem z aplikacji.', 'warning')
+    return redirect(url_for('oauth.account') + '#change-password')
+
 
 def login_required(f):
     """Dekorator do sprawdzania, czy użytkownik jest zalogowany (lub zalogowany PINem)."""
@@ -80,6 +201,41 @@ def pin_restricted_required(f):
         return f(*args, **kwargs)
     return decorated_function
 
+def _legal_page(template):
+    legal_info = {
+        'operator_name': (os.getenv('LEGAL_OPERATOR_NAME') or 'Chorągiew Stołeczna Związku Harcerstwa Polskiego').strip(),
+        'operator_address': (os.getenv('LEGAL_OPERATOR_ADDRESS') or 'ul. Piaskowa 4, 01-067 Warszawa').strip(),
+        'operator_email': (os.getenv('LEGAL_OPERATOR_EMAIL') or 'stoleczna@zhp.pl').strip(),
+        'operator_phone': (os.getenv('LEGAL_OPERATOR_PHONE') or '+48 533 318 712').strip(),
+        'operator_krs': (os.getenv('LEGAL_OPERATOR_KRS') or '0000268913').strip(),
+        'operator_nip': (os.getenv('LEGAL_OPERATOR_NIP') or '527-252-61-38').strip(),
+        'operator_regon': (os.getenv('LEGAL_OPERATOR_REGON') or '140786064').strip(),
+        'dpo_name': (os.getenv('LEGAL_DPO_NAME') or 'Justyna Sikorska').strip(),
+        'dpo_email': (os.getenv('LEGAL_DPO_EMAIL') or 'rodo@zhp.pl').strip(),
+        'transfer_details': os.getenv('LEGAL_TRANSFER_DETAILS', '').strip(),
+    }
+    legal_info['operator_configured'] = all(
+        legal_info[key] for key in ('operator_name', 'operator_address', 'operator_email')
+    )
+    legal_info['transfer_details_configured'] = bool(legal_info['transfer_details'])
+    return render_template(template, legal_info=legal_info)
+
+
+@auth_bp.route('/privacy')
+def privacy_policy():
+    return _legal_page('privacy_policy.html')
+
+
+@auth_bp.route('/cookies')
+def cookie_policy():
+    return _legal_page('cookie_policy.html')
+
+
+@auth_bp.route('/terms')
+def service_terms():
+    return _legal_page('service_terms.html')
+
+
 @auth_bp.route('/login', methods=['GET', 'POST'])
 def login():
     if request.method == 'POST':
@@ -134,6 +290,7 @@ def login():
             session['is_admin'] = bool(user.get('is_admin', is_admin))
             session['user_role'] = user.get('role', 'admin' if session['is_admin'] else 'reporter')
             session['user_name'] = f"{user.get('first_name', '')} {user.get('last_name', '')}".strip() or email
+            session['must_change_password'] = bool(user.get('must_change_password', False))
 
             flash('Pomyślnie zalogowano!', 'success')
             return redirect(url_for('views.sprzet_list'))
@@ -144,16 +301,19 @@ def login():
             from .db_users import get_user_by_email
             user = get_user_by_email(email)
 
-            if user and (user.get('google_id') or user.get('microsoft_id')):
+            if user and any(user.get(provider_id) for provider_id in ('google_id', 'microsoft_id', 'authentik_id')):
                 oauth_methods = []
                 if user.get('google_id'):
                     oauth_methods.append('Google')
                 if user.get('microsoft_id'):
                     oauth_methods.append('Microsoft')
+                if user.get('authentik_id'):
+                    oauth_methods.append('Authentik')
 
                 flash(
-                    f'To konto ma powiązane logowanie przez {" i ".join(oauth_methods)}. '
-                    f'Użyj odpowiedniego przycisku poniżej aby się zalogować.',
+                    f'Nie udało się zalogować przez e-mail i hasło. To konto ma też logowanie przez '
+                    f'{" i ".join(oauth_methods)}. Możesz użyć przycisku dostawcy albo zalogować się hasłem, '
+                    'jeśli zostało ustawione. Po zalogowaniu przez dostawcę możesz dodać hasło w sekcji „Moje Konto”.',
                     'warning'
                 )
             else:
@@ -168,12 +328,128 @@ def login():
 
     return render_template('login.html')
 
+
+@auth_bp.route('/password-reset', methods=['GET', 'POST'])
+def password_reset():
+    if request.method == 'POST':
+        token = request.form.get('_csrf_token')
+        if not token or token != session.get('_csrf_token'):
+            flash('Błąd weryfikacji CSRF. Odśwież stronę i spróbuj ponownie.', 'danger')
+            return redirect(url_for('auth.password_reset'))
+
+        email = (request.form.get('email') or '').strip().lower()
+        if not email:
+            flash('Podaj adres e-mail konta.', 'danger')
+            return redirect(url_for('auth.password_reset'))
+
+        try:
+            user = auth.get_user_by_email(email)
+            if not user.disabled:
+                reset_link = generate_password_action_url(email)
+                safe_link = html.escape(reset_link, quote=True)
+                reset_html = (
+                    '<p>Otrzymaliśmy prośbę o ustawienie nowego hasła do SzałasApp.</p>'
+                    '<p>Kliknij przycisk, aby bezpiecznie ustawić nowe hasło. Link jest jednorazowy i ma ograniczony czas ważności.</p>'
+                    + email_button('Ustaw nowe hasło', reset_link)
+                    + '<p style="font-size:13px;color:#66736d;">Jeśli nie proszono o reset hasła, zignoruj tę wiadomość.</p>'
+                    + '<p style="font-size:13px;color:#66736d;">Jeśli przycisk nie działa, skopiuj ten adres do przeglądarki:<br>'
+                    f'<a href="{safe_link}" style="color:#176b53;word-break:break-all;">{html.escape(reset_link)}</a></p>'
+                )
+                send_email(
+                    [email],
+                    'Reset hasła do SzałasApp',
+                    (
+                        'Otrzymaliśmy prośbę o ustawienie nowego hasła do SzałasApp.\n\n'
+                        f'Ustaw nowe hasło, korzystając z linku:\n{reset_link}\n\n'
+                        'Jeśli nie proszono o reset hasła, zignoruj tę wiadomość.'
+                    ),
+                    render_branded_email(
+                        'Ustaw nowe hasło',
+                        reset_html,
+                        preheader='Użyj bezpiecznego linku, aby ustawić nowe hasło do SzałasApp.',
+                    ),
+                )
+        except auth.UserNotFoundError:
+            # Jednakowa odpowiedź dla obu przypadków zapobiega ujawnianiu, które konta istnieją.
+            pass
+        except Exception:
+            current_app.logger.exception('Nie udało się przetworzyć prośby o reset hasła.')
+
+        return redirect(url_for('auth.password_reset', sent='1'))
+
+    return render_template('password_reset.html', sent=request.args.get('sent') == '1')
+
+
+@auth_bp.route('/password-reset/confirm', methods=['GET', 'POST'])
+def password_reset_confirm():
+    oob_code = (request.values.get('oobCode') or '').strip()
+    if not oob_code:
+        return render_template('password_reset_confirm.html', state='invalid')
+
+    if request.method == 'POST':
+        token = request.form.get('_csrf_token')
+        if not token or token != session.get('_csrf_token'):
+            flash('Błąd weryfikacji CSRF. Odśwież stronę i spróbuj ponownie.', 'danger')
+            return redirect(url_for('auth.password_reset_confirm', oobCode=oob_code))
+
+        password = request.form.get('password') or ''
+        password_confirmation = request.form.get('password_confirmation') or ''
+        policy_error = password_policy_error(password)
+        if policy_error:
+            return render_template(
+                'password_reset_confirm.html',
+                state='ready',
+                oob_code=oob_code,
+                error=policy_error,
+            )
+        if password != password_confirmation:
+            return render_template(
+                'password_reset_confirm.html',
+                state='ready',
+                oob_code=oob_code,
+                error='Podane hasła nie są takie same.',
+            )
+
+        status_code, response_data = _submit_password_action(oob_code, password)
+        if status_code == 200:
+            return render_template('password_reset_confirm.html', state='success')
+        error_code = _password_action_error_code(response_data)
+        if error_code.startswith('WEAK_PASSWORD'):
+            return render_template(
+                'password_reset_confirm.html',
+                state='ready',
+                oob_code=oob_code,
+                error='Hasło nie spełnia wymagań bezpieczeństwa. Wybierz inne, mocniejsze hasło.',
+            )
+        if error_code in ('INVALID_OOB_CODE', 'EXPIRED_OOB_CODE', 'USER_DISABLED'):
+            return render_template('password_reset_confirm.html', state='invalid')
+        if status_code is not None:
+            current_app.logger.error('Firebase odrzucił zmianę hasła (kod błędu: %s).', error_code or status_code)
+        return render_template('password_reset_confirm.html', state='service_error')
+
+    status_code, response_data = _submit_password_action(oob_code)
+    if status_code == 200:
+        return render_template(
+            'password_reset_confirm.html',
+            state='ready',
+            oob_code=oob_code,
+            email=response_data.get('email'),
+        )
+    error_code = _password_action_error_code(response_data)
+    if error_code in ('INVALID_OOB_CODE', 'EXPIRED_OOB_CODE', 'USER_DISABLED'):
+        return render_template('password_reset_confirm.html', state='invalid')
+    if status_code is not None:
+        current_app.logger.error('Firebase nie zweryfikował kodu ustawienia hasła (kod błędu: %s).', error_code or status_code)
+    return render_template('password_reset_confirm.html', state='service_error')
+
+
 @auth_bp.route('/logout')
 def logout():
     session.pop('user_id', None)
     session.pop('is_admin', None)
     session.pop('user_role', None)
     session.pop('user_name', None)
+    session.pop('must_change_password', None)
     session.pop('is_pin_authenticated', None)
     flash('Wylogowano pomyślnie.', 'info')
     return redirect(url_for('views.home'))
@@ -192,12 +468,12 @@ def _warsaw_tz():
 
 
 def get_current_pin():
-    """Zwraca aktualny PIN z configu. Tworzy go tylko gdy brak. Nigdy nie obraca."""
+    """Zwraca aktualny kod dostępu; zastępuje brakujące lub słabe kody silnym kodem."""
     config = get_config()
     pin = config.get('view_pin')
-    if not pin:
+    if not is_valid_view_pin(pin):
         rotate_hours = config.get('pin_rotate_hours', 24)
-        pin = ''.join([str(secrets.randbelow(10)) for _ in range(6)])
+        pin = generate_secure_view_pin()
         now = _warsaw_now()
         update_config(
             view_pin=pin,
@@ -208,13 +484,12 @@ def get_current_pin():
 
 
 def rotate_pin_if_due():
-    """Jeśli auto_rotate włączone i minął termin – generuje nowy PIN i zapisuje w configu.
+    """Rotuje słabe kody natychmiast lub silne kody po upływie ustawionego terminu.
     Może być wywoływana okresowo (np. z endpointu healthcheck lub panelu admina), nigdy przy logowaniu PIN."""
     config = get_config()
-    if not config.get('pin_auto_rotate'):
-        return
     pin = config.get('view_pin')
-    if not pin:
+    pin_is_weak = not is_valid_view_pin(pin)
+    if not pin_is_weak and not config.get('pin_auto_rotate'):
         return
     last_rotate = config.get('pin_last_rotate')
     next_rotate_at = config.get('pin_next_rotate_at')
@@ -256,16 +531,16 @@ def rotate_pin_if_due():
     last_rotate_dt = _to_warsaw_aware(_to_dt(last_rotate))
     next_rotate_dt = _to_warsaw_aware(_to_dt(next_rotate_at))
 
-    should_rotate = False
-    if next_rotate_dt and now >= next_rotate_dt:
+    should_rotate = pin_is_weak
+    if not should_rotate and next_rotate_dt and now >= next_rotate_dt:
         should_rotate = True
-    elif last_rotate_dt:
+    elif not should_rotate and last_rotate_dt:
         hrs = int(rotate_hours) if rotate_hours else 24
         if now - last_rotate_dt > timedelta(hours=hrs):
             should_rotate = True
 
     if should_rotate:
-        pin = ''.join([str(secrets.randbelow(10)) for _ in range(6)])
+        pin = generate_secure_view_pin()
         update_config(
             view_pin=pin,
             pin_last_rotate=now,
@@ -283,7 +558,7 @@ def pin_login():
             # Nadajemy podstawowe uprawnienia "gościa z pinem"
             session['user_role'] = 'reporter'
             session['user_name'] = 'Gość (PIN)'
-            flash('Dostęp przyznany za pomocą PIN.', 'success')
+            flash('Dostęp przyznany za pomocą kodu dostępu.', 'success')
             next_url = request.args.get('next')
             normalized_next = None
             if next_url:
@@ -303,6 +578,6 @@ def pin_login():
             safe_next = normalized_next or url_for('views.sprzet_list')
             return redirect(safe_next)
         else:
-            flash('Nieprawidłowy kod PIN.', 'danger')
+            flash('Nieprawidłowy kod dostępu.', 'danger')
             
     return render_template('pin_login.html')

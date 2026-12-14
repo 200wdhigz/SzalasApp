@@ -17,7 +17,7 @@ This update adds powerful self-service features for users and improves the passw
 
 **How it works:**
 1. User enters current password (for security verification)
-2. User enters new password (minimum 6 characters)
+2. User enters a new password (minimum 10 characters; long passphrases are allowed)
 3. User confirms new password
 4. System validates current password before making change
 5. Password updated in Firebase Authentication
@@ -31,7 +31,7 @@ This update adds powerful self-service features for users and improves the passw
 
 **Security:**
 - Current password required (prevents unauthorized changes)
-- Password strength validation (min. 6 characters)
+- Password strength validation (minimum 10 characters, maximum 128, with common/easily repeated passwords rejected)
 - Confirmation field prevents typos
 - CSRF protection
 - Secure password verification via Firebase API
@@ -150,6 +150,16 @@ FROM_EMAIL=noreply@yourapp.com    # Optional sender address
 - Clear guidance on correct login method
 - Better user experience
 - Fewer support requests
+
+---
+
+### 5. 📩 Account creation email and self-service password reset
+
+When an administrator creates an account, they can choose an email link for the user to set a password on the SzałasApp website, or provide a predefined initial password. In link mode, the system generates an inaccessible random initial password and emails a one-time setup link. In predefined-password mode, the password is not included in email; the administrator must pass it to the user through a secure channel. The account remains created if email delivery fails; the administrator sees a warning and the failure is recorded in the application log.
+
+Users who cannot sign in can use **„Nie pamiętasz hasła? Zresetuj je”** on the login page. If the account exists and is active, a one-time link is sent to its email; the user sets the password on SzałasApp. The response is the same for known and unknown addresses to avoid disclosing which accounts exist. Firebase still validates and updates the password.
+
+Both features require the existing SMTP settings (`SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, and optionally `FROM_EMAIL`). The password itself is not included in the account creation email.
 
 ---
 
@@ -403,7 +413,7 @@ If SMTP is not configured:
 **User sees:**
 - "Nieprawidłowe obecne hasło" → Current password is wrong
 - "Nowe hasła nie pasują do siebie" → Confirmation mismatch
-- "Nowe hasło musi mieć co najmniej 6 znaków" → Too short
+- "Hasło musi mieć co najmniej 10 znaków" → Too short
 
 ### Email Change Not Working
 

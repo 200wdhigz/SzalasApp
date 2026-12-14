@@ -27,7 +27,7 @@
                     </div>
 
                      <h5 class="card-title border-bottom pb-2 mb-3">Dostęp przez PIN</h5>
-                     <p class="text-muted small">Ustawienia 6-cyfrowego kodu PIN, który umożliwia podgląd kart sprzętu bez pełnego logowania.</p>
+                     <p class="text-muted small">Ustawienia silnego kodu dostępu, który umożliwia podgląd kart sprzętu bez pełnego logowania.</p>
 
                     <div class="mb-4">
                         <label class="form-label fw-bold">Aktualnie obowiązujący PIN:</label>
@@ -42,14 +42,17 @@
                     </div>
 
                     <div class="mb-4">
-                        <label for="view_pin" class="form-label fw-bold">Zmień kod PIN:</label>
+                        <label for="view_pin" class="form-label fw-bold">Zmień kod dostępu:</label>
                         <div class="input-group">
                             <span class="input-group-text"><i class="bi bi-shield-lock"></i></span>
-                            <input type="text" id="view_pin" name="view_pin" class="form-control" 
-                                   placeholder="Wprowadź nowy 6-cyfrowy kod"
-                                   pattern="\d{6}" maxlength="6">
+                            <input type="text" id="view_pin" name="view_pin" class="form-control"
+                                   placeholder="Wprowadź nowy kod dostępu" maxlength="128"
+                                   autocomplete="new-password" autocapitalize="off" spellcheck="false">
                         </div>
-                        <div class="form-text">Zostaw puste, aby nie zmieniać. PIN musi składać się z dokładnie 6 cyfr.</div>
+                        <div class="form-text">
+                            Zostaw puste, aby nie zmieniać. Kod musi mieć 8–128 znaków oraz zawierać małe i wielkie
+                            litery, cyfrę i symbol. Rozróżniana jest wielkość liter.
+                        </div>
                     </div>
                     
                     <div class="mb-4">
@@ -102,6 +105,19 @@
                         <input type="number" id="max_photo_width" name="max_photo_width" class="form-control" 
                                value="{{ config.get('max_photo_width', 1920) }}" min="100" max="4000" step="100">
                         <div class="form-text">Zdjęcia większe niż ta szerokość zostaną przeskalowane (zachowując proporcje).</div>
+                    </div>
+
+                    <h5 class="card-title border-bottom pb-2 mb-3 mt-4">Powiadomienia o prośbach o wypożyczenie</h5>
+                    <p class="text-muted small">Włączenie roli dodaje jej aktywnych użytkowników jako odbiorców powiadomień w aplikacji i e-maili o nowych prośbach. Reporter otrzymuje osobne powiadomienie o werdykcie.</p>
+                    <div class="mb-3 form-check form-switch">
+                        <input class="form-check-input" type="checkbox" role="switch" id="loan_request_notify_admin"
+                               name="loan_request_notify_admin" {% if role_notifications.admin %}checked{% endif %}>
+                        <label class="form-check-label fw-bold" for="loan_request_notify_admin">Administratorzy</label>
+                    </div>
+                    <div class="mb-4 form-check form-switch">
+                        <input class="form-check-input" type="checkbox" role="switch" id="loan_request_notify_quartermaster"
+                               name="loan_request_notify_quartermaster" {% if role_notifications.quartermaster %}checked{% endif %}>
+                        <label class="form-check-label fw-bold" for="loan_request_notify_quartermaster">Kwatermistrzowie</label>
                     </div>
 
                     {% if config.get('pin_last_rotate') %}

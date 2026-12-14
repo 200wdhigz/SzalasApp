@@ -37,10 +37,225 @@
             padding-top: 20px;
             padding-bottom: 50px;
         }
+
+        [data-bs-theme="dark"] .table {
+            --bs-table-color: var(--bs-body-color);
+            --bs-table-bg: var(--bs-body-bg);
+            --bs-table-border-color: var(--bs-border-color);
+            --bs-table-striped-color: var(--bs-body-color);
+            --bs-table-striped-bg: rgba(var(--bs-emphasis-color-rgb), 0.05);
+            --bs-table-active-color: var(--bs-body-color);
+            --bs-table-active-bg: rgba(var(--bs-emphasis-color-rgb), 0.1);
+            --bs-table-hover-color: var(--bs-body-color);
+            --bs-table-hover-bg: rgba(var(--bs-emphasis-color-rgb), 0.075);
+        }
+
+        [data-bs-theme="dark"] .table-light,
+        [data-bs-theme="dark"] .table-secondary,
+        [data-bs-theme="dark"] .table-dark {
+            --bs-table-color: var(--bs-body-color);
+            --bs-table-bg: var(--bs-tertiary-bg);
+            --bs-table-border-color: var(--bs-border-color);
+            --bs-table-striped-color: var(--bs-body-color);
+            --bs-table-striped-bg: rgba(var(--bs-emphasis-color-rgb), 0.05);
+            --bs-table-active-color: var(--bs-body-color);
+            --bs-table-active-bg: rgba(var(--bs-emphasis-color-rgb), 0.1);
+            --bs-table-hover-color: var(--bs-body-color);
+            --bs-table-hover-bg: rgba(var(--bs-emphasis-color-rgb), 0.075);
+        }
+
+        [data-bs-theme="dark"] .table-success {
+            --bs-table-color: var(--bs-success-text-emphasis);
+            --bs-table-bg: var(--bs-success-bg-subtle);
+            --bs-table-border-color: var(--bs-success-border-subtle);
+            --bs-table-striped-color: var(--bs-success-text-emphasis);
+            --bs-table-striped-bg: rgba(var(--bs-emphasis-color-rgb), 0.05);
+            --bs-table-active-color: var(--bs-success-text-emphasis);
+            --bs-table-active-bg: rgba(var(--bs-emphasis-color-rgb), 0.1);
+            --bs-table-hover-color: var(--bs-success-text-emphasis);
+            --bs-table-hover-bg: rgba(var(--bs-emphasis-color-rgb), 0.075);
+        }
+
+        [data-bs-theme="dark"] .table-warning {
+            --bs-table-color: var(--bs-warning-text-emphasis);
+            --bs-table-bg: var(--bs-warning-bg-subtle);
+            --bs-table-border-color: var(--bs-warning-border-subtle);
+            --bs-table-striped-color: var(--bs-warning-text-emphasis);
+            --bs-table-striped-bg: rgba(var(--bs-emphasis-color-rgb), 0.05);
+            --bs-table-active-color: var(--bs-warning-text-emphasis);
+            --bs-table-active-bg: rgba(var(--bs-emphasis-color-rgb), 0.1);
+            --bs-table-hover-color: var(--bs-warning-text-emphasis);
+            --bs-table-hover-bg: rgba(var(--bs-emphasis-color-rgb), 0.075);
+        }
+
+        .table > tbody > tr.loan-returned {
+            --bs-table-color: var(--bs-body-color);
+            --bs-table-bg: var(--bs-secondary-bg);
+            --bs-table-border-color: var(--bs-border-color);
+            --bs-table-striped-color: var(--bs-body-color);
+            --bs-table-striped-bg: rgba(var(--bs-emphasis-color-rgb), 0.05);
+            --bs-table-active-color: var(--bs-body-color);
+            --bs-table-active-bg: rgba(var(--bs-emphasis-color-rgb), 0.1);
+            --bs-table-hover-color: var(--bs-body-color);
+            --bs-table-hover-bg: rgba(var(--bs-emphasis-color-rgb), 0.075);
+        }
+
+        [data-bs-theme="dark"] .table > tbody > tr.loan-returned {
+            --bs-table-bg: var(--bs-tertiary-bg);
+        }
+
+        #pwa-install-button.pwa-install-icon-only {
+            width: 2.25rem;
+            height: 2.25rem;
+            padding: 0;
+            align-items: center;
+            justify-content: center;
+            line-height: 1;
+        }
+
+        #pwa-install-button.pwa-install-icon-only .pwa-install-label {
+            display: none;
+        }
+
+        #pwa-install-button.pwa-install-icon-only .bi {
+            line-height: 1;
+        }
+
+        #bd-theme {
+            box-shadow: 0 0 .75rem rgba(var(--bs-secondary-rgb), .35);
+            transition: box-shadow .2s ease;
+        }
+
+        #bd-theme:hover,
+        #bd-theme:focus-visible {
+            box-shadow: 0 0 1rem rgba(var(--bs-secondary-rgb), .5);
+        }
+
+        #notifications-panel {
+            overflow: hidden;
+            overscroll-behavior: contain;
+            z-index: 1095 !important;
+        }
+
+        #notifications-panel-list {
+            max-height: calc(70vh - 3.5rem);
+            overscroll-behavior: contain;
+        }
+
+        html.notifications-open,
+        html.notifications-open body {
+            overflow: hidden;
+            overscroll-behavior: none;
+        }
+
+        #notification-toasts {
+            width: min(26rem, 100vw);
+        }
+
+        #notification-toasts .toast {
+            width: 100%;
+            max-width: 100%;
+        }
+
+        @media (max-width: 575.98px) {
+            #notifications-panel {
+                position: fixed !important;
+                max-height: 65vh !important;
+                left: .5rem !important;
+                right: .5rem !important;
+                width: auto !important;
+            }
+
+            #notifications-panel .card-header {
+                align-items: stretch !important;
+                flex-direction: column;
+                gap: .5rem;
+            }
+
+            #notifications-panel .notification-panel-card .card-header {
+                align-items: flex-start !important;
+                flex-direction: row;
+            }
+
+            #notifications-panel .notification-panel-card .card-header strong {
+                min-width: 0;
+                overflow-wrap: anywhere;
+            }
+
+            #notifications-panel .notification-unread-badge {
+                flex: 0 0 auto;
+                margin-left: auto;
+                white-space: nowrap;
+            }
+
+            #notifications-panel-header-actions {
+                flex-wrap: wrap;
+            }
+
+            #notifications-panel-header-actions > * {
+                flex: 1 1 100%;
+            }
+
+            #notifications-panel-header-actions .btn {
+                width: 100%;
+            }
+
+            #notifications-panel-list {
+                max-height: calc(65vh - 7rem);
+            }
+
+            #notifications-panel-list .notification-panel-actions {
+                flex-direction: column;
+            }
+
+            #notifications-panel-list .notification-panel-actions .btn {
+                width: 100%;
+            }
+        }
+
+        .loan-card-header,
+        .loan-request-card-header {
+            min-width: 0;
+        }
+
+        .loan-equipment-title {
+            flex: 1 1 auto;
+            min-width: 0;
+            overflow-wrap: anywhere;
+            word-break: break-word;
+        }
+
+        .loan-equipment-title a {
+            overflow-wrap: anywhere;
+            word-break: break-word;
+        }
+
+        .loan-status-badges {
+            flex: 0 1 auto;
+            min-width: 0;
+            margin-left: auto;
+            justify-content: flex-end;
+        }
+
+        .loan-request-status {
+            margin-left: auto;
+        }
+
+        @media (max-width: 575.98px) {
+            .loan-card-header,
+            .loan-request-card-header {
+                align-items: flex-start !important;
+                flex-wrap: wrap;
+            }
+
+            .loan-status-badges {
+                justify-content: flex-end !important;
+            }
+        }
     </style>
 </head>
 <body>
-<nav class="navbar navbar-expand-lg navbar-dark bg-primary" data-bs-theme="dark">
+<nav class="navbar navbar-expand-lg navbar-dark bg-primary flex-wrap" data-bs-theme="dark">
     <div class="container-fluid">
         <a class="navbar-brand" href="{{ url_for('views.home') }}"><span
                 class="material-symbols-outlined">nature_people</span>Szałas App</a>
@@ -49,6 +264,14 @@
             <button class="btn btn-outline-light btn-sm" onclick="startScanner()" title="Skanuj kod QR">
                 <i class="bi bi-qr-code-scan"></i> Skanuj
             </button>
+            {% if session.get('user_id') %}
+                <button id="notifications-toggle-mobile" class="notifications-toggle border-0 bg-transparent text-white position-relative ms-2 p-1"
+                        type="button" aria-label="Powiadomienia" aria-controls="notifications-panel"
+                        aria-expanded="false" title="Powiadomienia">
+                    <i class="bi bi-bell" aria-hidden="true"></i>
+                    <span class="notification-count position-absolute top-0 start-100 translate-middle badge rounded-pill bg-danger d-none">0</span>
+                </button>
+            {% endif %}
         </div>
 
         <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarNav"
@@ -94,16 +317,27 @@
                     </li>
                 {% endif %}
             </ul>
-            <ul class="navbar-nav">
+            <ul class="navbar-nav align-items-center">
                 <!-- PWA Install Button (hidden until install is available) -->
-                <li class="nav-item">
-                    <button id="pwa-install-button" class="btn btn-outline-light btn-sm me-2" style="display: none;" title="Zainstaluj aplikację">
-                        <i class="bi bi-download"></i> Zainstaluj App
+                <li class="nav-item d-flex align-items-center">
+                    <button id="pwa-install-button" class="btn btn-outline-light btn-sm me-2"
+                            data-user-id="{{ session.get('user_id', '') }}"
+                            data-login-time="{{ session.get('login_started_at', '') }}"
+                            style="display: none;" title="Zainstaluj aplikację" aria-label="Zainstaluj aplikację">
+                        <i class="bi bi-download" aria-hidden="true"></i> <span class="pwa-install-label">Zainstaluj aplikację</span>
                     </button>
                 </li>
 
                 {% if IS_LOGGED_IN %}
                     {% if session.get('user_id') %}
+                        <li class="nav-item d-none d-lg-flex">
+                            <button id="notifications-toggle" class="notifications-toggle nav-link position-relative border-0 bg-transparent text-white"
+                                    type="button" aria-label="Powiadomienia" aria-controls="notifications-panel"
+                                    aria-expanded="false" title="Powiadomienia">
+                                <i class="bi bi-bell" aria-hidden="true"></i>
+                                <span class="notification-count position-absolute top-0 start-100 translate-middle badge rounded-pill bg-danger d-none">0</span>
+                            </button>
+                        </li>
                         <li class="nav-item">
                             <a class="nav-link" href="{{ url_for('views.user_profile', user_id=session.get('user_id')) }}">
                                 <i class="bi bi-person-circle"></i> Moje Konto
@@ -114,7 +348,7 @@
                         <span class="nav-link text-white-50">Zalogowany ({{ USER_ROLE | upper }})</span>
                     </li>
                     <li class="nav-item">
-                        <a class="btn btn-danger" href="{{ url_for('auth.logout') }}">Wyloguj</a>
+                        <a id="logout-link" class="btn btn-danger" href="{{ url_for('auth.logout') }}">Wyloguj</a>
                     </li>
                 {% else %}
                     <li class="nav-item">
@@ -125,6 +359,32 @@
         </div>
     </div>
 </nav>
+
+{% if session.get('user_id') %}
+<div id="notifications-panel" class="card shadow position-fixed d-none"
+     style="top: 4rem; right: 1rem; width: min(26rem, calc(100vw - 2rem)); max-height: 70vh; z-index: 1095;"
+     data-recent-url="{{ url_for('views.notifications_recent') }}"
+     data-read-all-url="{{ url_for('views.notifications_mark_all_read') }}"
+     data-csrf-token="{{ csrf_token() }}">
+    <div class="card-header d-flex align-items-center justify-content-between">
+        <strong>Powiadomienia</strong>
+        <div id="notifications-panel-header-actions" class="d-flex gap-2">
+            <button id="notifications-read-all" class="btn btn-sm btn-outline-primary" type="button" disabled>
+                Oznacz wszystkie jako przeczytane
+            </button>
+            <a class="btn btn-sm btn-outline-secondary" href="{{ url_for('views.notifications_list') }}">Wszystkie</a>
+        </div>
+    </div>
+    <div id="notifications-panel-list" class="overflow-auto p-2"></div>
+    <div id="notifications-panel-empty" class="p-3 text-muted d-none">Brak powiadomień.</div>
+    <div id="notifications-panel-error" class="p-3 text-danger d-none" role="alert"></div>
+</div>
+<div id="notification-toasts" class="toast-container position-fixed end-0 p-3" style="top: 4rem; z-index: 1090;"
+     data-poll-url="{{ url_for('views.notifications_poll') }}"
+     data-read-url="{{ url_for('views.notification_mark_read', notification_id='__ID__') }}"
+     data-user-id="{{ session.get('user_id') }}"
+     data-csrf-token="{{ csrf_token() }}"></div>
+{% endif %}
 
 <div class="container main-content">
     {% with messages = get_flashed_messages(with_categories=true) %}
@@ -202,6 +462,242 @@
 
 {% block scripts %}{% endblock %}
 
+{% if session.get('user_id') %}
+<script>
+    document.addEventListener('DOMContentLoaded', function () {
+        const container = document.getElementById('notification-toasts');
+        const badges = document.querySelectorAll('.notification-count');
+        const panel = document.getElementById('notifications-panel');
+        const panelList = document.getElementById('notifications-panel-list');
+        const panelEmpty = document.getElementById('notifications-panel-empty');
+        const panelError = document.getElementById('notifications-panel-error');
+        const toggles = document.querySelectorAll('.notifications-toggle');
+        const readAllButton = document.getElementById('notifications-read-all');
+        if (!container || !badges.length || !panel || !panelList || !toggles.length) return;
+        const navbar = document.querySelector('.navbar');
+        if (navbar) {
+            const positionToasts = () => {
+                const anchor = navbar.querySelector('.navbar-brand') || navbar;
+                const top = `${Math.max(anchor.getBoundingClientRect().bottom, 0) + 8}px`;
+                container.style.top = top;
+                panel.style.top = top;
+            };
+            positionToasts();
+            new ResizeObserver(positionToasts).observe(navbar);
+            window.addEventListener('scroll', positionToasts, { passive: true });
+        }
+        const seenKey = 'szalas-seen-notifications-' + container.dataset.userId;
+        let seen = new Set();
+        try {
+            seen = new Set(JSON.parse(sessionStorage.getItem(seenKey) || '[]'));
+        } catch (_) {}
+
+        function showToast(notification) {
+            const toast = document.createElement('div');
+            toast.className = 'toast mb-2';
+            toast.setAttribute('role', 'status');
+            const header = document.createElement('div');
+            header.className = 'toast-header';
+            const title = document.createElement('strong');
+            title.className = 'me-auto';
+            title.textContent = notification.title;
+            const close = document.createElement('button');
+            close.type = 'button';
+            close.className = 'btn-close';
+            close.setAttribute('data-bs-dismiss', 'toast');
+            close.setAttribute('aria-label', 'Zamknij');
+            header.append(title, close);
+
+            const body = document.createElement('div');
+            body.className = 'toast-body';
+            const message = document.createElement('p');
+            message.textContent = notification.message;
+            message.style.whiteSpace = 'pre-line';
+            const link = document.createElement('a');
+            link.href = notification.link;
+            link.className = 'btn btn-sm btn-primary me-2';
+            link.textContent = 'Otwórz';
+            link.addEventListener('click', () => markRead(notification.id).catch(showPanelError));
+            const read = document.createElement('button');
+            read.type = 'button';
+            read.className = 'btn btn-sm btn-outline-secondary';
+            read.textContent = 'Przeczytane';
+            read.addEventListener('click', () => markRead(notification.id).catch(showPanelError));
+            body.append(message, link, read);
+            toast.append(header, body);
+            container.appendChild(toast);
+            bootstrap.Toast.getOrCreateInstance(toast, { delay: 12000 }).show();
+        }
+
+        function showPanelError(error) {
+            if (!panelError) return;
+            panelError.textContent = error.message || 'Nie udało się pobrać powiadomień.';
+            panelError.classList.remove('d-none');
+        }
+
+        function setPageScrollLocked(locked) {
+            document.documentElement.classList.toggle('notifications-open', locked);
+        }
+
+        async function loadPanel() {
+            panelError.classList.add('d-none');
+            const response = await fetch(panel.dataset.recentUrl, {
+                headers: { Accept: 'application/json' }
+            });
+            if (!response.ok) throw new Error('Nie udało się pobrać powiadomień.');
+            const data = await response.json();
+            panelList.replaceChildren();
+            const notifications = data.notifications || [];
+            panelEmpty.classList.toggle('d-none', notifications.length > 0);
+            readAllButton.disabled = !notifications.some((notification) => !notification.read);
+            for (const notification of notifications) {
+                const row = document.createElement('article');
+                row.className = 'card shadow-sm mb-2 notification-panel-card';
+                if (!notification.read) row.classList.add('border-primary');
+
+                const header = document.createElement('div');
+                header.className = 'card-header d-flex justify-content-between align-items-center gap-2';
+                const title = document.createElement('strong');
+                title.textContent = notification.title;
+                header.appendChild(title);
+                if (!notification.read) {
+                    const unread = document.createElement('span');
+                    unread.className = 'notification-unread-badge badge text-bg-primary';
+                    unread.textContent = 'Nowe';
+                    header.appendChild(unread);
+                }
+
+                const content = document.createElement('div');
+                content.className = 'card-body';
+                const message = document.createElement('p');
+                message.className = 'mb-1';
+                message.style.whiteSpace = 'pre-line';
+                message.textContent = notification.message;
+                const time = document.createElement('small');
+                time.className = 'text-muted';
+                time.textContent = notification.created_at;
+                content.append(message, time);
+
+                const actions = document.createElement('div');
+                actions.className = 'notification-panel-actions d-flex gap-2 mt-2';
+                if (notification.link) {
+                    const link = document.createElement('a');
+                    link.href = notification.link;
+                    link.className = 'btn btn-sm btn-outline-primary';
+                    link.textContent = 'Przejdź';
+                    link.addEventListener('click', () => markRead(notification.id).catch(showPanelError));
+                    actions.appendChild(link);
+                }
+                if (!notification.read) {
+                    const read = document.createElement('button');
+                    read.type = 'button';
+                    read.className = 'btn btn-sm btn-outline-secondary';
+                    read.textContent = 'Oznacz jako przeczytane';
+                    read.addEventListener('click', async () => {
+                        read.disabled = true;
+                        try {
+                            await markRead(notification.id);
+                        } catch (error) {
+                            read.disabled = false;
+                            showPanelError(error);
+                        }
+                    });
+                    actions.appendChild(read);
+                }
+                if (actions.childElementCount) content.appendChild(actions);
+                row.append(header, content);
+                panelList.appendChild(row);
+            }
+        }
+
+        async function markRead(id) {
+            const url = container.dataset.readUrl.replace('__ID__', encodeURIComponent(id));
+            const body = new URLSearchParams({ _csrf_token: container.dataset.csrfToken });
+            const response = await fetch(url, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+                body: body.toString()
+            });
+            if (!response.ok) throw new Error('Nie udało się oznaczyć powiadomienia jako przeczytanego.');
+            await poll();
+        }
+
+        async function markAllNotificationsRead() {
+            readAllButton.disabled = true;
+            const body = new URLSearchParams({ _csrf_token: panel.dataset.csrfToken });
+            try {
+                const response = await fetch(panel.dataset.readAllUrl, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+                    body: body.toString()
+                });
+                if (!response.ok) throw new Error('Nie udało się oznaczyć powiadomień jako przeczytanych.');
+                await poll();
+            } catch (error) {
+                readAllButton.disabled = false;
+                showPanelError(error);
+            }
+        }
+
+        async function poll() {
+            const response = await fetch(container.dataset.pollUrl, { headers: { Accept: 'application/json' } });
+            if (!response.ok) return;
+            const data = await response.json();
+            const notifications = data.notifications || [];
+            badges.forEach((badge) => {
+                badge.textContent = String(notifications.length);
+                badge.classList.toggle('d-none', notifications.length === 0);
+            });
+            for (const notification of notifications) {
+                if (!seen.has(notification.id)) {
+                    seen.add(notification.id);
+                    showToast(notification);
+                }
+            }
+            try {
+                sessionStorage.setItem(seenKey, JSON.stringify(Array.from(seen).slice(-100)));
+            } catch (_) {}
+            if (!panel.classList.contains('d-none')) await loadPanel().catch(showPanelError);
+        }
+
+        toggles.forEach((toggle) => {
+            toggle.addEventListener('click', async () => {
+                const open = panel.classList.contains('d-none');
+                panel.classList.toggle('d-none', !open);
+                setPageScrollLocked(open);
+                toggles.forEach((button) => button.setAttribute('aria-expanded', String(open)));
+                if (open) {
+                    try {
+                        await loadPanel();
+                    } catch (error) {
+                        showPanelError(error);
+                    }
+                }
+            });
+        });
+        readAllButton.addEventListener('click', markAllNotificationsRead);
+        document.addEventListener('click', (event) => {
+            if (!panel.classList.contains('d-none') && !panel.contains(event.target)
+                && !Array.from(toggles).some((button) => button.contains(event.target))) {
+                panel.classList.add('d-none');
+                setPageScrollLocked(false);
+                toggles.forEach((button) => button.setAttribute('aria-expanded', 'false'));
+            }
+        });
+        document.addEventListener('keydown', (event) => {
+            if (event.key === 'Escape' && !panel.classList.contains('d-none')) {
+                panel.classList.add('d-none');
+                setPageScrollLocked(false);
+                toggles.forEach((button) => button.setAttribute('aria-expanded', 'false'));
+                toggles[0].focus();
+            }
+        });
+        poll().catch(() => {});
+        window.setInterval(() => poll().catch(() => {}), 30000);
+    });
+</script>
+{% endif %}
+
 <script>
     document.addEventListener('DOMContentLoaded', function() {
         // Log table collapse logic using event delegation
@@ -260,8 +756,10 @@
 
     function _isAllowedPath(pathname) {
         const p = String(pathname || '');
-        const lower = p.toLowerCase();
-        return ALLOWED_PATH_PREFIXES.some(prefix => lower.startsWith(prefix) && p.length > prefix.length);
+        if (!ALLOWED_PATH_PREFIXES.some(prefix => p.toLowerCase().startsWith(prefix))) return false;
+        const parts = p.split('/').filter(Boolean);
+        return parts.length === 2 && parts[0].toLowerCase() === 'sprzet'
+            || parts.length === 2 && parts[0].toLowerCase() === 'usterka';
     }
 
     function _redirectToInternalPath(pathWithQuery) {
@@ -397,5 +895,12 @@
 <!-- PWA Install Script -->
 <script src="{{ url_for('static', filename='assets/js/pwa-install.js') }}"></script>
 
+<footer class="container py-3 mt-4 border-top small text-muted">
+    <nav aria-label="Informacje prawne" class="d-flex flex-wrap gap-3 justify-content-center">
+        <a href="{{ url_for('auth.privacy_policy') }}">Polityka prywatności</a>
+        <a href="{{ url_for('auth.cookie_policy') }}">Pliki cookie</a>
+        <a href="{{ url_for('auth.service_terms') }}">Regulamin serwisu</a>
+    </nav>
+</footer>
 </body>
 </html>

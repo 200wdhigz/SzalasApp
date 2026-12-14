@@ -61,7 +61,16 @@ def get_all_users():
     query = db.collection(COLLECTION_USERS).order_by('email', direction=firestore.Query.ASCENDING)
     return [_get_doc_data(doc) for doc in query.stream()]
 
-def create_user(uid: str, email: str, is_admin: bool = False, role: str = 'reporter', active: bool = True, first_name: str = None, last_name: str = None):
+def create_user(
+    uid: str,
+    email: str,
+    is_admin: bool = False,
+    role: str = 'reporter',
+    active: bool = True,
+    first_name: str = None,
+    last_name: str = None,
+    must_change_password: bool = False,
+):
     """Tworzy nowy dokument użytkownika w Firestore."""
     db = get_firestore_client()
     user_data = {
@@ -69,6 +78,7 @@ def create_user(uid: str, email: str, is_admin: bool = False, role: str = 'repor
         'is_admin': is_admin,
         'role': role,
         'active': active,
+        'must_change_password': bool(must_change_password),
         'first_name': first_name,
         'last_name': last_name,
         'google_id': None,

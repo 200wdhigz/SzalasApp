@@ -1,0 +1,50 @@
+{% extends 'base.html' %}
+
+{% block content %}
+<div class="container py-4">
+    <h1>Polityka plików cookie</h1>
+    <p class="text-muted">Ostatnia aktualizacja: 14 grudnia 2026 r.</p>
+
+    <h2>1. Czym są pliki cookie</h2>
+    <p>Pliki cookie to niewielkie informacje zapisywane przez przeglądarkę na urządzeniu użytkownika. Serwis może też korzystać z podobnych technologii przechowywania informacji w urządzeniu, np. pamięci lokalnej przeglądarki.</p>
+
+    <h2>2. Technologie używane przez serwis</h2>
+    <div class="table-responsive">
+        <table class="table table-bordered align-middle">
+            <thead>
+            <tr>
+                <th scope="col">Technologia</th>
+                <th scope="col">Cel</th>
+                <th scope="col">Okres</th>
+            </tr>
+            </thead>
+            <tbody>
+            <tr>
+                <td>Techniczny plik sesyjny aplikacji</td>
+                <td>Utrzymanie logowania, ochronę dostępu do konta i obsługę sesji użytkownika. Jest niezbędny do świadczenia funkcji wymagających logowania.</td>
+                <td>Przez czas określony konfiguracją sesji serwisu i przeglądarki.</td>
+            </tr>
+            </tbody>
+        </table>
+    </div>
+    <p>Serwis nie wykorzystuje obecnie własnych plików cookie do reklam ani profilowania marketingowego. Jeżeli administrator uruchomi dodatkowe narzędzia analityczne lub marketingowe wymagające zgody, niniejsza informacja zostanie zaktualizowana, a zgoda będzie uzyskiwana przed ich uruchomieniem.</p>
+
+    <h2>3. Zasoby zewnętrzne</h2>
+    <p>Interfejs może pobierać biblioteki i czcionki z zewnętrznych serwisów, m.in. jsDelivr, Google Fonts i unpkg. Przy pobieraniu tych zasobów ich dostawcy mogą otrzymać informacje techniczne, takie jak adres IP i dane przeglądarki. Szczegóły przetwarzania przez tych dostawców znajdują się w ich politykach prywatności. Logowanie przez Google, Microsoft lub Authentik również odbywa się w serwisie wybranego dostawcy.</p>
+    <p>Serwis może korzystać z mechanizmu PWA do instalacji aplikacji i pamięci podręcznej zasobów. Pamięć podręczna przeglądarki nie jest plikiem cookie i można ją usunąć w ustawieniach przeglądarki.</p>
+
+    <h2>4. Zgoda i ustawienia</h2>
+    <p>Technologie niezbędne do działania wybranej przez użytkownika funkcji logowania są wykorzystywane w celu świadczenia tej funkcji. Użytkownik może zarządzać plikami cookie w ustawieniach przeglądarki, w tym je usuwać lub blokować. Zablokowanie pliku sesyjnego może uniemożliwić logowanie i korzystanie z funkcji wymagających konta.</p>
+    <p>Zasady dotyczące przechowywania informacji na urządzeniu końcowym wynikają z art. 399 ustawy z 12 lipca 2024 r. — Prawo komunikacji elektronicznej (<a href="https://eli.gov.pl/eli/DU/2024/1221" rel="noopener noreferrer" target="_blank">akt w Dzienniku Ustaw ELI</a>). Więcej informacji o danych osobowych znajduje się w <a href="{{ url_for('auth.privacy_policy') }}">Polityce prywatności</a>.</p>
+
+    <h2>5. Źródła przepisów</h2>
+    <p>Oficjalne publikacje aktów zmieniających Prawo komunikacji elektronicznej są dostępne w Dzienniku Ustaw ELI:</p>
+    <ul>
+        <li><a href="https://eli.gov.pl/eli/DU/2025/637/ogl" rel="noopener noreferrer" target="_blank">Dz.U. 2025 poz. 637</a> — ustawa o zmianie ustawy o Państwowym Ratownictwie Medycznym oraz niektórych innych ustaw;</li>
+        <li><a href="https://eli.gov.pl/eli/DU/2025/820/ogl" rel="noopener noreferrer" target="_blank">Dz.U. 2025 poz. 820</a> — ustawa o zmianie ustawy o Służbie Więziennej oraz niektórych innych ustaw;</li>
+        <li><a href="https://eli.gov.pl/eli/DU/2026/252/ogl" rel="noopener noreferrer" target="_blank">Dz.U. 2026 poz. 252</a> — ustawa o zmianie ustawy o krajowym systemie cyberbezpieczeństwa oraz niektórych innych ustaw;</li>
+        <li><a href="https://eli.gov.pl/eli/DU/2026/815/ogl" rel="noopener noreferrer" target="_blank">Dz.U. 2026 poz. 815</a> — ustawa o zmianie ustawy o zarządzaniu kryzysowym oraz niektórych innych ustaw;</li>
+        <li><a href="https://eli.gov.pl/eli/DU/2026/1296/ogl" rel="noopener noreferrer" target="_blank">Dz.U. 2026 poz. 1296</a> — ustawa o zmianie ustawy o świadczeniu usług drogą elektroniczną oraz niektórych innych ustaw.</li>
+    </ul>
+</div>
+{% endblock %}
