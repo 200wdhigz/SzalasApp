@@ -12,7 +12,7 @@
 
     <!-- PWA Meta Tags -->
     <meta name="description" content="System zarządzania sprzętem szczepowym - Szałas App">
-    <meta name="theme-color" content="#587d18">
+    <meta name="theme-color" content="#0d6efd">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="default">
     <meta name="apple-mobile-web-app-title" content="Szałas App">
@@ -29,7 +29,6 @@
           crossorigin="anonymous">
     <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@24,400,0,0&icon_names=nature_people"
           rel="stylesheet">
-    <link href="{{ url_for('static', filename='assets/css/zhp-theme.css') }}" rel="stylesheet">
     <script src="{{ url_for('static', filename='assets/js/themeToggle.js') }}"></script>
     <script src="https://unpkg.com/html5-qrcode"></script>
     <style>
@@ -258,13 +257,8 @@
 <body>
 <nav class="navbar navbar-expand-lg navbar-dark bg-primary flex-wrap" data-bs-theme="dark">
     <div class="container-fluid">
-        <div class="navbar-brand-lockup">
-            <a class="navbar-brand" href="{{ url_for('views.home') }}"><span
-                    class="material-symbols-outlined" aria-hidden="true">nature_people</span>Szałas App</a>
-            <a class="zhp-affiliation" href="https://zhp.pl/" target="_blank" rel="noopener noreferrer">
-                ZHP
-            </a>
-        </div>
+        <a class="navbar-brand" href="{{ url_for('views.home') }}"><span
+                class="material-symbols-outlined">nature_people</span>Szałas App</a>
         
         <div class="d-flex d-lg-none ms-auto me-2">
             <button class="btn btn-outline-light btn-sm" onclick="startScanner()" title="Skanuj kod QR">
@@ -902,10 +896,6 @@
 <script src="{{ url_for('static', filename='assets/js/pwa-install.js') }}"></script>
 
 <footer class="container py-3 mt-4 border-top small text-muted">
-    <p class="text-center mb-2">
-        Szałas App ·
-        <a href="https://zhp.pl/" target="_blank" rel="noopener noreferrer">Związek Harcerstwa Polskiego</a>
-    </p>
     <nav aria-label="Informacje prawne" class="d-flex flex-wrap gap-3 justify-content-center">
         <a href="{{ url_for('auth.privacy_policy') }}">Polityka prywatności</a>
         <a href="{{ url_for('auth.cookie_policy') }}">Pliki cookie</a>
