@@ -3,7 +3,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
-from flask import Flask, session
+from flask import Flask
 from jinja2 import ChoiceLoader, DictLoader
 
 from src import admin, auth, db_users, email_utils, oauth, views
@@ -70,8 +70,8 @@ def test_legal_information_pages_are_public_and_show_operator_details(client, mo
 
 def test_legal_pages_use_verified_choragiew_contact_defaults(client, monkeypatch):
     for key in (
-        'LEGAL_OPERATOR_NAME', 'LEGAL_OPERATOR_ADDRESS', 'LEGAL_OPERATOR_EMAIL',
-        'LEGAL_OPERATOR_PHONE', 'LEGAL_DPO_NAME', 'LEGAL_DPO_EMAIL',
+            'LEGAL_OPERATOR_NAME', 'LEGAL_OPERATOR_ADDRESS', 'LEGAL_OPERATOR_EMAIL',
+            'LEGAL_OPERATOR_PHONE', 'LEGAL_DPO_NAME', 'LEGAL_DPO_EMAIL',
     ):
         monkeypatch.delenv(key, raising=False)
 

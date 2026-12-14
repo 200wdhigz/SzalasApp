@@ -559,7 +559,7 @@ def _update_sprzet_item(item_id, updates, db=None):
         if '_loan_sync' not in key
     }
     if not payload:
-        return
+        return None
     transaction = db.transaction()
 
     @firestore.transactional

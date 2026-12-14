@@ -370,6 +370,7 @@ def password_reset():
                     ),
                 )
         except auth.UserNotFoundError:
+            # Jednakowa odpowiedź dla obu przypadków zapobiega ujawnianiu, które konta istnieją.
             pass
         except Exception:
             current_app.logger.exception('Nie udało się przetworzyć prośby o reset hasła.')

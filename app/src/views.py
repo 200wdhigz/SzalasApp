@@ -11,7 +11,7 @@ import qrcode
 from io import BytesIO
 import html
 from PIL import Image
-from urllib.parse import urlparse, parse_qs
+from urllib.parse import urlparse
 
 from . import get_firestore_client
 from .auth import login_required, admin_required, quartermaster_required, full_login_required, pin_restricted_required
@@ -3467,6 +3467,7 @@ def list_add_item(list_id):
     try:
         item_id = parse_qr_sticker_code(item_id) if item_id else item_id
     except ValueError:
+        # Zachowaj zwykłe ID sprzętu, jeśli wejście nie jest adresem naklejki QR.
         pass
     item_id = resolve_qr_code(item_id) or item_id
     if not item_id or not get_sprzet_item(item_id):
