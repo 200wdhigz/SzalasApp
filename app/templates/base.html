@@ -895,5 +895,12 @@
 <!-- PWA Install Script -->
 <script src="{{ url_for('static', filename='assets/js/pwa-install.js') }}"></script>
 
+<footer class="container py-3 mt-4 border-top small text-muted">
+    <nav aria-label="Informacje prawne" class="d-flex flex-wrap gap-3 justify-content-center">
+        <a href="{{ url_for('auth.privacy_policy') }}">Polityka prywatności</a>
+        <a href="{{ url_for('auth.cookie_policy') }}">Pliki cookie</a>
+        <a href="{{ url_for('auth.service_terms') }}">Regulamin serwisu</a>
+    </nav>
+</footer>
 </body>
 </html>

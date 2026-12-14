@@ -1,0 +1,60 @@
+{% extends 'base.html' %}
+
+{% block content %}
+<div class="container py-4">
+    <h1>Regulamin serwisu SzałasApp</h1>
+    <p class="text-muted">Ostatnia aktualizacja: 14 grudnia 2026 r.</p>
+
+    {% if not legal_info.operator_configured %}
+        <div class="alert alert-warning" role="alert">
+            Dane usługodawcy wymagają uzupełnienia przed udostępnieniem serwisu użytkownikom.
+            Ustaw zmienne środowiskowe <code>LEGAL_OPERATOR_NAME</code>,
+            <code>LEGAL_OPERATOR_ADDRESS</code> i <code>LEGAL_OPERATOR_EMAIL</code>.
+        </div>
+    {% endif %}
+
+    <h2>1. Usługodawca i kontakt</h2>
+    <address>
+        <strong>{{ legal_info.operator_name or 'Dane usługodawcy nie zostały skonfigurowane' }}</strong><br>
+        {{ legal_info.operator_address or 'Adres usługodawcy nie został skonfigurowany' }}<br>
+        {% if legal_info.operator_email %}
+            E-mail: <a href="mailto:{{ legal_info.operator_email }}">{{ legal_info.operator_email }}</a>
+        {% else %}
+            E-mail usługodawcy nie został skonfigurowany
+        {% endif %}
+        {% if legal_info.operator_phone %}<br>Telefon: {{ legal_info.operator_phone }}{% endif %}
+    </address>
+    <p>
+        KRS: {{ legal_info.operator_krs }} |
+        NIP: {{ legal_info.operator_nip }} |
+        REGON: {{ legal_info.operator_regon }}
+    </p>
+
+    <h2>2. Zakres usługi</h2>
+    <p>SzałasApp jest serwisem do ewidencjonowania wyposażenia oraz obsługi kont, zgłoszeń usterek i wypożyczeń. Dostęp do funkcji wymaga konta utworzonego lub zatwierdzonego przez administratora; zakres uprawnień zależy od przypisanej roli. Dostęp gościnny, jeżeli jest włączony, może być ograniczony do funkcji dostępnych po podaniu kodu.</p>
+
+    <h2>3. Wymagania techniczne</h2>
+    <p>Do korzystania z serwisu potrzebne są urządzenie z dostępem do Internetu, aktualna przeglądarka obsługująca JavaScript i pliki cookie oraz działający adres e-mail, jeśli jest wymagany dla konta lub powiadomień. Wyłączenie plików cookie lub JavaScript może ograniczyć działanie serwisu.</p>
+
+    <h2>4. Zasady korzystania</h2>
+    <ul>
+        <li>Użytkownik korzysta z serwisu zgodnie z prawem, regulaminem i przyznaną rolą.</li>
+        <li>Użytkownik chroni dane logowania i nie udostępnia ich osobom nieuprawnionym.</li>
+        <li>Użytkownik nie podejmuje prób uzyskania nieuprawnionego dostępu, zakłócania działania serwisu ani wprowadzania danych, do których przetwarzania nie jest uprawniony.</li>
+        <li>Użytkownik powinien zgłosić usługodawcy zauważony problem bezpieczeństwa lub nieprawidłowe działanie serwisu.</li>
+    </ul>
+
+    <h2>5. Zawarcie i zakończenie korzystania z usługi</h2>
+    <p>Korzystanie z konta rozpoczyna się po jego utworzeniu lub aktywowaniu przez administratora i pierwszym zalogowaniu. Dostęp może zostać zawieszony lub odebrany, gdy wymagają tego bezpieczeństwo, uprawnienia użytkownika albo zgodność z prawem. Użytkownik może zrezygnować z korzystania z konta, kontaktując się z usługodawcą; usunięcie konta może nie oznaczać natychmiastowego usunięcia danych, które muszą być zachowane w historii ewidencyjnej lub dla ustalenia, dochodzenia albo obrony roszczeń.</p>
+
+    <h2>6. Reklamacje i zgłoszenia</h2>
+    <p>Uwagi dotyczące działania serwisu, żądania dotyczące konta lub reklamacje można przesłać na adres e-mail usługodawcy wskazany w sekcji 1. Zgłoszenie powinno opisywać problem i umożliwiać kontakt zwrotny. Usługodawca odpowie bez zbędnej zwłoki, nie później niż w ciągu 14 dni, chyba że charakter sprawy lub konieczność uzyskania dodatkowych informacji wymaga dłuższego terminu; w takim przypadku poinformuje o przyczynie opóźnienia.</p>
+
+    <h2>7. Dostępność i zmiany</h2>
+    <p>Usługodawca dokłada starań, aby serwis działał prawidłowo, ale nie gwarantuje nieprzerwanej dostępności, w szczególności podczas prac technicznych lub awarii dostawców zewnętrznych. Zmiany regulaminu będą publikowane na tej stronie. Istotne zmiany zostaną zakomunikowane użytkownikom w sposób odpowiedni do ich zakresu.</p>
+
+    <h2>8. Dane osobowe i pliki cookie</h2>
+    <p>Zasady przetwarzania danych opisuje <a href="{{ url_for('auth.privacy_policy') }}">Polityka prywatności</a>, a zasady używania plików cookie — <a href="{{ url_for('auth.cookie_policy') }}">Polityka plików cookie</a>.</p>
+    <p>Regulamin udostępniono zgodnie z art. 8 ustawy o świadczeniu usług drogą elektroniczną. Podstawowe źródło stanowi <a href="https://eli.gov.pl/eli/DU/2024/1513" rel="noopener noreferrer" target="_blank">tekst jednolity ustawy w Dzienniku Ustaw ELI</a>. Uwzględnić należy również <a href="https://eli.gov.pl/eli/DU/2026/1296/ogl" rel="noopener noreferrer" target="_blank">nowelizację z 4 września 2026 r. (Dz.U. 2026 poz. 1296)</a>, obowiązującą od 6 listopada 2026 r.</p>
+</div>
+{% endblock %}

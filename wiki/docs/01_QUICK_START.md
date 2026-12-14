@@ -40,7 +40,7 @@ Sprawdź w `.env.example` dla Microsoft 365 i innych dostawców.
 3. Przewiń do sekcji **"Zmiana hasła"**
 4. Wypełnij formularz:
    - Aktualne hasło
-   - Nowe hasło (min. 6 znaków)
+   - Nowe hasło (min. 10 znaków; długie hasła-frazy są dozwolone)
    - Potwierdź nowe hasło
 5. Kliknij **"Zmień hasło"**
 
@@ -76,13 +76,13 @@ Sprawdź w `.env.example` dla Microsoft 365 i innych dostawców.
 **Co się stanie:**
 
 ✅ **Jeśli SMTP jest skonfigurowany:**
-- System generuje silne hasło (16 znaków)
+- System generuje losowe hasło o wysokiej entropii
 - Email jest wysyłany do użytkownika automatycznie
 - Widzisz komunikat: ✅ "Email wysłany pomyślnie"
 - Hasło pojawia się na ekranie (jednorazowo) do skopiowania
 
 ⚠️ **Jeśli SMTP nie jest skonfigurowany:**
-- System generuje silne hasło (16 znaków)
+- System generuje losowe hasło o wysokiej entropii
 - Widzisz komunikat: ⚠️ "Email nie został wysłany"
 - Hasło pojawia się na ekranie - skopiuj je i przekaż użytkownikowi
 
@@ -155,7 +155,7 @@ System automatycznie wykrywa sytuację i pokazuje pomocny komunikat:
 
 **Najczęstsze przyczyny:**
 - ❌ Podaje nieprawidłowe obecne hasło
-- ❌ Nowe hasło jest za krótkie (min. 6 znaków)
+- ❌ Nowe hasło jest za krótkie (min. 10 znaków)
 - ❌ Hasła się nie zgadzają (nowe ≠ potwierdzone)
 
 **Rozwiązanie:** Sprawdź komunikat błędu - system dokładnie wskazuje problem.

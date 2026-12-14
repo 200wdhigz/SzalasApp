@@ -25,7 +25,7 @@ class TestPinRotateSchedule(unittest.TestCase):
 
         fixed_now = datetime(2026, 1, 24, 12, 0, 0)
         cfg = {
-            'view_pin': '111111',
+            'view_pin': 'A2!bC3?dE4_fG5-H',
             'pin_auto_rotate': True,
             'pin_rotate_hours': 24,
             'pin_last_rotate': fixed_now - timedelta(days=2),
@@ -33,7 +33,7 @@ class TestPinRotateSchedule(unittest.TestCase):
         }
 
         with (
-            patch('src.auth.secrets.randbelow', return_value=2),
+            patch('src.auth.generate_secure_view_pin', return_value='R2!sE4?cU6_rE8-H'),
             patch('src.auth._warsaw_now', return_value=fixed_now),
             patch('src.auth.get_config', return_value=cfg),
             patch('src.auth.update_config') as upd,
@@ -42,14 +42,14 @@ class TestPinRotateSchedule(unittest.TestCase):
 
         upd.assert_called_once()
         call_kw = upd.call_args[1]
-        assert call_kw['view_pin'] == '222222'
+        assert call_kw['view_pin'] == 'R2!sE4?cU6_rE8-H'
 
     def test_pin_does_not_rotate_when_next_rotate_at_in_future(self):
         from src.auth import rotate_pin_if_due
 
         fixed_now = datetime(2026, 1, 24, 12, 0, 0)
         cfg = {
-            'view_pin': '111111',
+            'view_pin': 'A2!bC3?dE4_fG5-H',
             'pin_auto_rotate': True,
             'pin_rotate_hours': 24,
             'pin_last_rotate': fixed_now - timedelta(hours=1),
@@ -70,7 +70,7 @@ class TestPinRotateSchedule(unittest.TestCase):
 
         fixed_now = datetime(2026, 1, 24, 12, 0, 0)
         cfg = {
-            'view_pin': '111111',
+            'view_pin': 'A2!bC3?dE4_fG5-H',
             'pin_auto_rotate': True,
             'pin_rotate_hours': 24,
             'pin_last_rotate': (fixed_now - timedelta(hours=25)).isoformat(),
@@ -78,7 +78,7 @@ class TestPinRotateSchedule(unittest.TestCase):
         }
 
         with (
-            patch('src.auth.secrets.randbelow', return_value=3),
+            patch('src.auth.generate_secure_view_pin', return_value='R2!sE4?cU6_rE8-H'),
             patch('src.auth._warsaw_now', return_value=fixed_now),
             patch('src.auth.get_config', return_value=cfg),
             patch('src.auth.update_config') as upd,
@@ -87,4 +87,4 @@ class TestPinRotateSchedule(unittest.TestCase):
 
         upd.assert_called_once()
         call_kw = upd.call_args[1]
-        assert call_kw['view_pin'] == '333333'
+        assert call_kw['view_pin'] == 'R2!sE4?cU6_rE8-H'

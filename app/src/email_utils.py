@@ -32,6 +32,18 @@ def email_details_table(rows):
     )
 
 
+def email_image(url, alt_text):
+    if not url:
+        return ''
+    return (
+        '<div style="margin:0 0 20px;text-align:center;">'
+        f'<img src="{html.escape(url, quote=True)}" alt="{html.escape(alt_text)}" width="180" '
+        'style="display:inline-block;width:180px;max-width:100%;height:auto;border-radius:9px;'
+        'border:1px solid #e8eeeb;">'
+        '</div>'
+    )
+
+
 def render_branded_email(title, content_html, preheader=''):
     return f"""<!doctype html>
 <html lang="pl">

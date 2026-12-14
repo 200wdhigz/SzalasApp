@@ -192,6 +192,31 @@ def test_loan_management_page_includes_requests_in_separate_tab(client, monkeypa
     assert 'loan-requests-pane' in page
 
 
+def test_loan_request_card_shows_equipment_thumbnail(client, monkeypatch):
+    pending_request = {
+        'id': 'request-1', 'item_id': 'ITEM1', 'status': 'pending',
+        'od_kiedy': '2026-12-20', 'do_kiedy': '2026-12-25',
+    }
+    item = {
+        'id': 'ITEM1',
+        'nazwa': 'Namiot',
+        'zdjecia': ['https://images.example/namiot.jpg'],
+    }
+    monkeypatch.setattr(views, 'get_active_loans', lambda: [])
+    monkeypatch.setattr(views, 'get_loan_requests', lambda status=None: (
+        [pending_request] if status == 'pending' else []
+    ))
+    monkeypatch.setattr(views, 'get_sprzet_item', lambda item_id: item)
+    monkeypatch.setattr(views, 'refresh_urls', lambda photos: photos)
+
+    response = client.get('/loans?tab=requests')
+
+    page = response.get_data(as_text=True)
+    assert response.status_code == 200
+    assert '<img src="https://images.example/namiot.jpg" alt="Namiot" loading="lazy">' in page
+    assert 'aria-label="Otwórz sprzęt Namiot"' in page
+
+
 def test_loan_management_page_immediately_shows_overlapping_loan(client, monkeypatch):
     active_loan = {
         'id': 'loan-2', 'item_id': 'ITEM1', 'status': 'active',
@@ -568,6 +593,60 @@ def test_scheduled_loan_cannot_be_returned_before_start(client, monkeypatch):
 
     assert client.post('/loan/return/LOAN').status_code == 302
     mark_returned.assert_not_called()
+
+
+def test_scheduled_loan_can_be_cancelled_and_logged(client, monkeypatch):
+    loan = {'id': 'LOAN', 'status': 'active', 'od_kiedy': '2099-01-01', 'przez_kogo': 'Osoba'}
+    monkeypatch.setattr(views, 'get_item', lambda *args: loan)
+    monkeypatch.setattr(views, 'is_loan_scheduled', lambda record: True)
+    cancel = Mock(return_value=True)
+    monkeypatch.setattr(views, 'cancel_scheduled_loan', cancel)
+
+    response = client.post('/loan/cancel/LOAN')
+
+    assert response.status_code == 302
+    cancel.assert_called_once_with('LOAN', 'manager')
+    views.add_log.assert_called_once()
+    args, kwargs = views.add_log.call_args
+    assert args[:4] == ('manager', 'loan_cancelled', 'wypozyczenie', 'LOAN')
+    assert kwargs['before'] == loan
+    assert kwargs['after']['status'] == 'cancelled'
+    assert kwargs['after']['cancelled_by'] == 'manager'
+    assert any('zostało anulowane' in message.lower() for message in flashes(client))
+
+
+def test_started_loan_cannot_be_cancelled(client, monkeypatch):
+    monkeypatch.setattr(views, 'get_item', lambda *args: {'id': 'LOAN', 'status': 'active'})
+    monkeypatch.setattr(views, 'is_loan_scheduled', lambda loan: False)
+    cancel = Mock()
+    monkeypatch.setattr(views, 'cancel_scheduled_loan', cancel)
+
+    assert client.post('/loan/cancel/LOAN').status_code == 302
+    cancel.assert_not_called()
+
+
+def test_reporter_cannot_cancel_scheduled_loan(client, monkeypatch):
+    with client.session_transaction() as sess:
+        sess['user_role'] = 'reporter'
+    cancel = Mock()
+    monkeypatch.setattr(views, 'cancel_scheduled_loan', cancel)
+
+    assert client.post('/loan/cancel/LOAN').status_code == 302
+    cancel.assert_not_called()
+
+
+def test_cancelled_loan_is_labelled_in_history(client, monkeypatch):
+    monkeypatch.setattr(views, 'get_all_items', lambda collection: [{
+        'id': 'LOAN', 'item_id': 'ITEM1', 'status': 'cancelled',
+        'przez_kogo': 'Osoba', 'cancelled_by': 'manager',
+    }])
+    monkeypatch.setattr(views, 'get_loan_requests', lambda status=None: [])
+
+    response = client.get('/loans?history=1')
+
+    assert response.status_code == 200
+    assert 'Anulowane' in response.get_data(as_text=True)
+    assert 'Anulował:</strong> manager' in response.get_data(as_text=True)
 
 
 def test_notification_poll_and_read_are_scoped_to_logged_in_user(client, monkeypatch):

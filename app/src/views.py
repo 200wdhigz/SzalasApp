@@ -21,7 +21,8 @@ from .db_firestore import (
     update_usterka, update_sprzet, get_all_sprzet, get_all_usterki, get_items_by_filters,
     COLLECTION_SPRZET, COLLECTION_USTERKI, COLLECTION_WYPOZYCZENIA, add_item, set_item,
     add_log, get_all_logs, update_item, delete_item, CATEGORIES, MAGAZYNY_NAMES,
-    add_loan, get_active_loans, get_loans_for_item, mark_loan_returned, _warsaw_now,
+    add_loan, get_active_loans, get_loans_for_item, mark_loan_returned,
+    cancel_scheduled_loan, _warsaw_now,
     LoanAlreadyActive, LoanItemUnavailable,
     begin_sprzet_id_rename, complete_sprzet_id_rename, SprzetRenameError,
     SprzetRenameInProgress, SprzetRenameTooManyActiveLoans,
@@ -1491,6 +1492,7 @@ def sprzet_card(sprzet_id):
                            loans=loans,
                            active_loan=active_loan,
                            loan_unavailable=loan_unavailable,
+                           today=_warsaw_now().date().isoformat(),
                            qr_url_base=qr_url_base,
                            qr_assignments=get_sprzet_qr_assignments(sprzet_item['id']),
                            return_query=return_query)
@@ -2020,7 +2022,13 @@ def loans_list():
             if conflict:
                 loan_request['conflict'] = prepare_conflict(conflict)
     for loan_request in loan_requests:
-        loan_request['item'] = get_sprzet_item(loan_request.get('item_id'))
+        item = get_sprzet_item(loan_request.get('item_id'))
+        if item:
+            photos = item.get('zdjecia')
+            item['zdjecia_lista_url'] = (
+                refresh_urls(photos) if photos is not None else list_equipment_photos(loan_request.get('item_id'))
+            )
+        loan_request['item'] = item
     return render_template(
         'loans_list.html',
         loans=loans,
@@ -2406,6 +2414,46 @@ def loan_return(loan_id):
         current_app.logger.warning(f"Achievements check (loan_return) failed: {_ach_err}")
     flash('Przedmiot został zwrócony.', 'success')
     return redirect(url_for('views.loans_list'))
+
+
+@views_bp.route('/loan/cancel/<loan_id>', methods=['POST'])
+@quartermaster_required
+def loan_cancel(loan_id):
+    loan = get_item(COLLECTION_WYPOZYCZENIA, loan_id)
+    if not loan:
+        flash('Nie znaleziono wypożyczenia.', 'danger')
+        return redirect(url_for('views.loans_list'))
+    if loan.get('status') != 'active' or not is_loan_scheduled(loan):
+        flash('Można anulować tylko zaplanowane wypożyczenie, które jeszcze się nie rozpoczęło.', 'warning')
+        return redirect(url_for('views.loans_list'))
+
+    cancelled_by = session.get('user_id')
+    try:
+        cancelled = cancel_scheduled_loan(loan_id, cancelled_by)
+    except Exception:
+        current_app.logger.exception('Nie udało się anulować zaplanowanego wypożyczenia.')
+        flash('Nie udało się anulować wypożyczenia. Spróbuj ponownie.', 'danger')
+        return redirect(url_for('views.loans_list'))
+    if not cancelled:
+        flash('Wypożyczenie nie jest już zaplanowane i nie można go anulować.', 'warning')
+        return redirect(url_for('views.loans_list'))
+
+    after_data = dict(loan)
+    after_data.update({
+        'status': 'cancelled',
+        'cancelled_by': cancelled_by,
+        'cancelled_at': _warsaw_now(),
+    })
+    try:
+        add_log(cancelled_by, 'loan_cancelled', 'wypozyczenie', loan_id, before=loan, after=after_data)
+    except Exception:
+        current_app.logger.exception('Wypożyczenie anulowano, ale nie udało się zapisać tego w logach.')
+        flash('Zaplanowane wypożyczenie anulowano, ale nie udało się zapisać tej akcji w logach.', 'warning')
+        return redirect(url_for('views.loans_list'))
+
+    flash('Zaplanowane wypożyczenie zostało anulowane.', 'success')
+    return redirect(url_for('views.loans_list'))
+
 
 @views_bp.route('/logs')
 @quartermaster_required
@@ -3199,9 +3247,9 @@ def loan_delete(loan_id):
         flash('Nie znaleziono wypożyczenia.', 'danger')
         return redirect(url_for('views.loans_list', history=1))
 
-    # Bezpiecznik: pozwalamy usuwać tylko zwrócone (historyczne)
-    if loan.get('status') != 'returned':
-        flash('Można usuwać tylko historyczne (zwrócone) wypożyczenia.', 'warning')
+    # Bezpiecznik: pozwalamy usuwać tylko zakończone wpisy historyczne.
+    if loan.get('status') not in ('returned', 'cancelled'):
+        flash('Można usuwać tylko historyczne (zwrócone lub anulowane) wypożyczenia.', 'warning')
         return redirect(url_for('views.loans_list'))
 
     try:

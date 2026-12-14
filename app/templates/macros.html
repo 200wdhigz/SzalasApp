@@ -129,6 +129,8 @@
                         <span class="badge text-bg-success">Prośba zaakceptowana</span>
                     {% elif log.action == 'loan_request_rejected' %}
                         <span class="badge text-bg-danger">Prośba odrzucona</span>
+                    {% elif log.action == 'loan_cancelled' %}
+                        <span class="badge text-bg-warning">Wypożyczenie anulowane</span>
                     {% elif log.action == 'qr_assign' %}
                         <span class="badge text-bg-success">Przypisano QR</span>
                     {% elif log.action == 'qr_unassign' %}

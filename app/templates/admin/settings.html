@@ -27,7 +27,7 @@
                     </div>
 
                      <h5 class="card-title border-bottom pb-2 mb-3">Dostęp przez PIN</h5>
-                     <p class="text-muted small">Ustawienia 6-cyfrowego kodu PIN, który umożliwia podgląd kart sprzętu bez pełnego logowania.</p>
+                     <p class="text-muted small">Ustawienia silnego kodu dostępu, który umożliwia podgląd kart sprzętu bez pełnego logowania.</p>
 
                     <div class="mb-4">
                         <label class="form-label fw-bold">Aktualnie obowiązujący PIN:</label>
@@ -42,14 +42,17 @@
                     </div>
 
                     <div class="mb-4">
-                        <label for="view_pin" class="form-label fw-bold">Zmień kod PIN:</label>
+                        <label for="view_pin" class="form-label fw-bold">Zmień kod dostępu:</label>
                         <div class="input-group">
                             <span class="input-group-text"><i class="bi bi-shield-lock"></i></span>
-                            <input type="text" id="view_pin" name="view_pin" class="form-control" 
-                                   placeholder="Wprowadź nowy 6-cyfrowy kod"
-                                   pattern="\d{6}" maxlength="6">
+                            <input type="text" id="view_pin" name="view_pin" class="form-control"
+                                   placeholder="Wprowadź nowy kod dostępu" maxlength="128"
+                                   autocomplete="new-password" autocapitalize="off" spellcheck="false">
                         </div>
-                        <div class="form-text">Zostaw puste, aby nie zmieniać. PIN musi składać się z dokładnie 6 cyfr.</div>
+                        <div class="form-text">
+                            Zostaw puste, aby nie zmieniać. Kod musi mieć 8–128 znaków oraz zawierać małe i wielkie
+                            litery, cyfrę i symbol. Rozróżniana jest wielkość liter.
+                        </div>
                     </div>
                     
                     <div class="mb-4">

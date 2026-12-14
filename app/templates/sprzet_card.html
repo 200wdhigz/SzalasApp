@@ -598,7 +598,13 @@
                                             <td>{{ loan.do_kiedy }}</td>
                                             <td>
                                                 {% if loan.status == 'active' %}
-                                                    <span class="badge bg-danger">Wypożyczone</span>
+                                                    {% if loan.od_kiedy and loan.od_kiedy > today %}
+                                                        <span class="badge bg-info">Zaplanowane</span>
+                                                    {% else %}
+                                                        <span class="badge bg-danger">Wypożyczone</span>
+                                                    {% endif %}
+                                                {% elif loan.status == 'cancelled' %}
+                                                    <span class="badge bg-secondary">Anulowane</span>
                                                 {% else %}
                                                     <span class="badge bg-success">Zwrócone</span>
                                                 {% endif %}
@@ -607,11 +613,12 @@
                                                 <td>
                                                     {% if loan.status == 'active' %}
                                                         <form method="POST"
-                                                              action="{{ url_for('views.loan_return', loan_id=loan.id) }}"
-                                                              style="display:inline;">
+                                                              action="{{ url_for('views.loan_cancel' if loan.od_kiedy and loan.od_kiedy > today else 'views.loan_return', loan_id=loan.id) }}"
+                                                              style="display:inline;"
+                                                              onsubmit="return confirm('{{ 'Czy na pewno chcesz anulować to zaplanowane wypożyczenie?' if loan.od_kiedy and loan.od_kiedy > today else 'Czy na pewno chcesz oznaczyć jako zwrócone?' }}');">
                                                             <input type="hidden" name="_csrf_token"
                                                                    value="{{ csrf_token() }}">
-                                                            <button type="submit" class="btn btn-success btn-sm">Zwróć
+                                                            <button type="submit" class="btn {{ 'btn-outline-danger' if loan.od_kiedy and loan.od_kiedy > today else 'btn-success' }} btn-sm">{{ 'Anuluj' if loan.od_kiedy and loan.od_kiedy > today else 'Zwróć' }}
                                                             </button>
                                                         </form>
                                                     {% endif %}

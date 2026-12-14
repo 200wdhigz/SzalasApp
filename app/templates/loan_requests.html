@@ -1,15 +1,27 @@
 {% for loan_request in loan_requests %}
     <article class="card shadow-sm mb-3{% if loan_request.id == highlighted_request_id %} loan-request-highlight{% endif %}" id="request-{{ loan_request.id }}">
         <div class="card-header loan-request-card-header d-flex justify-content-between align-items-center gap-2">
-            <strong class="loan-equipment-title">
-                {% if loan_request.item %}
-                    <a class="text-break" href="{{ url_for('views.sprzet_card', sprzet_id=loan_request.item_id) }}">
-                        {{ loan_request.item.nazwa or loan_request.item.typ or loan_request.item_id }}
-                    </a>
-                {% else %}
-                    {{ loan_request.item_id }}
-                {% endif %}
-            </strong>
+            {% set item_name = (loan_request.item.nazwa or loan_request.item.typ or loan_request.item_id) if loan_request.item else loan_request.item_id %}
+            <div class="loan-request-equipment d-flex align-items-center gap-3">
+                <a class="loan-request-thumbnail" href="{{ url_for('views.sprzet_card', sprzet_id=loan_request.item_id) }}"
+                   aria-label="Otwórz sprzęt {{ item_name }}">
+                    {% if loan_request.item and loan_request.item.zdjecia_lista_url %}
+                        <img src="{{ loan_request.item.zdjecia_lista_url[0] }}" alt="{{ item_name }}" loading="lazy">
+                    {% else %}
+                        <span class="loan-request-thumbnail-placeholder" aria-hidden="true">
+                            <i class="bi bi-image"></i>
+                        </span>
+                    {% endif %}
+                </a>
+                <div class="min-w-0">
+                    <strong class="loan-equipment-title d-block">
+                        <a class="text-break" href="{{ url_for('views.sprzet_card', sprzet_id=loan_request.item_id) }}">
+                            {{ item_name }}
+                        </a>
+                    </strong>
+                    <small class="text-body-secondary">{{ loan_request.item.id if loan_request.item else loan_request.item_id }}</small>
+                </div>
+            </div>
             {% if loan_request.status == 'pending' %}
                 <span class="loan-request-status badge text-bg-warning flex-shrink-0">Oczekuje</span>
             {% elif loan_request.status == 'approved' %}

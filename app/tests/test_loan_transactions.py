@@ -5,6 +5,7 @@ import os
 import sys
 import uuid
 from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
 from threading import Barrier
 
 import pytest
@@ -121,6 +122,26 @@ def test_returning_missing_equipment_and_repeating_return_are_safe(firestore_cli
     assert db_firestore.mark_loan_returned(loan_ref.id) is False
     assert loan_ref.get().to_dict()['status'] == 'returned'
     loan_ref.delete()
+
+
+def test_scheduled_loan_can_be_cancelled_once(firestore_client, equipment, db_firestore):
+    start = (db_firestore._warsaw_now().date() + timedelta(days=2)).isoformat()
+    loan_ref = firestore_client.collection(db_firestore.COLLECTION_WYPOZYCZENIA).document()
+    loan_ref.set({
+        'item_id': equipment,
+        'status': 'active',
+        'od_kiedy': start,
+        'do_kiedy': start,
+        'przez_kogo': 'Scheduled borrower',
+    })
+
+    assert db_firestore.cancel_scheduled_loan(loan_ref.id, 'admin-1') is True
+    assert db_firestore.cancel_scheduled_loan(loan_ref.id, 'admin-1') is False
+
+    cancelled = loan_ref.get().to_dict()
+    assert cancelled['status'] == 'cancelled'
+    assert cancelled['cancelled_by'] == 'admin-1'
+    assert cancelled['cancelled_at']
 
 
 def test_concurrent_requests_create_only_one_active_loan(firestore_client, equipment, db_firestore):

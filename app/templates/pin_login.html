@@ -8,14 +8,14 @@
                     <h4 class="mb-0">Weryfikacja Kodu PIN</h4>
                 </div>
                 <div class="card-body">
-                    <p class="text-center">Wpisz 6-cyfrowy kod PIN, aby zobaczyć szczegóły elementu.</p>
+                    <p class="text-center">Wpisz kod dostępu, aby zobaczyć szczegóły elementu.</p>
                     <form method="POST">
                         <div class="mb-3">
-                            <label for="pin" class="form-label text-center d-block">Kod PIN:</label>
+                            <label for="pin" class="form-label text-center d-block">Kod dostępu:</label>
                             <input type="text" id="pin" name="pin" class="form-control form-control-lg text-center" 
-                                   required pattern="\d{6}" maxlength="6" inputmode="numeric" autocomplete="one-time-code"
-                                   placeholder="000000" autofocus>
-                            <div class="form-text text-center">Wymagane 6 cyfr.</div>
+                                   required maxlength="128" inputmode="text" autocomplete="off" autocapitalize="off"
+                                   spellcheck="false" placeholder="Wprowadź kod dostępu" autofocus>
+                            <div class="form-text text-center">Wprowadź pełny kod uwzględniając wielkie i małe litery oraz symbole.</div>
                         </div>
 
                         <button type="submit" class="btn btn-primary w-100">Dalej</button>

@@ -42,7 +42,8 @@
                                     wysłać emaila. Przekaż hasło użytkownikowi ręcznie.</p>
                             {% endif %}
                             <p class="mb-0"><small><strong>UWAGA:</strong> Zapisz to hasło i przekaż je użytkownikowi.
-                                Ta wiadomość zostanie wyświetlona tylko raz.</small></p>
+                                Ta wiadomość zostanie wyświetlona tylko raz. Przy pierwszym logowaniu użytkownik będzie
+                                musiał ustawić własne hasło.</small></p>
                             <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
                         </div>
                         {% set _ = session.pop('reset_password_email', None) %}

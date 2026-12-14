@@ -19,7 +19,7 @@ class SettingsPinViewTestCase(unittest.TestCase):
 
     def test_admin_can_see_current_pin(self):
         """Sprawdza, czy administrator widzi aktualny kod PIN na stronie ustawień."""
-        test_pin = "987654"
+        test_pin = "Ab3!Cd4@Ef5#Gh6?"
         
         with self.app.app_context():
             update_config(view_pin=test_pin)

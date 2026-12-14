@@ -58,7 +58,11 @@ def test_new_request_email_contains_borrower_and_requested_dates(monkeypatch):
     }
 
     with _app().test_request_context('/'):
-        loan_notifications.notify_new_loan_request(request_data, {'id': 'ITEM1', 'nazwa': 'Namiot'})
+        loan_notifications.notify_new_loan_request(request_data, {
+            'id': 'ITEM1',
+            'nazwa': 'Namiot',
+            'zdjecia': ['https://images.example/namiot.jpg'],
+        })
 
     assert add_notification.call_args.args[0] == 'admin'
     assert 'request_id=request-1' in add_notification.call_args.args[1]['link']
@@ -66,6 +70,7 @@ def test_new_request_email_contains_borrower_and_requested_dates(monkeypatch):
     assert 'Ala Kowalska' in send_email.call_args.args[2]
     assert '2026-12-20' in send_email.call_args.args[2]
     assert 'reporter@example.com' in send_email.call_args.args[2]
+    assert '<img src="https://images.example/namiot.jpg"' in send_email.call_args.args[3]
 
 
 def test_decision_email_and_notification_include_verdict_and_rationale(monkeypatch):
@@ -88,7 +93,10 @@ def test_decision_email_and_notification_include_verdict_and_rationale(monkeypat
     }
 
     with _app().test_request_context('/'):
-        loan_notifications.notify_loan_request_decision(request_data, {'id': 'ITEM1'})
+        loan_notifications.notify_loan_request_decision(request_data, {
+            'id': 'ITEM1',
+            'zdjecia': ['https://images.example/namiot.jpg'],
+        })
 
     assert add_notification.call_args.args[0] == 'reporter'
     assert 'odrzucona' in add_notification.call_args.args[1]['message']
@@ -96,6 +104,7 @@ def test_decision_email_and_notification_include_verdict_and_rationale(monkeypat
     assert add_notification.call_args.args[1]['link'] == '/sprzet/ITEM1'
     assert 'Sprzęt jest potrzebny na wyjazd.' in send_email.call_args.args[2]
     assert 'Zaloguj się' in send_email.call_args.args[2]
+    assert '<img src="https://images.example/namiot.jpg"' in send_email.call_args.args[3]
 
 
 def test_admin_settings_persist_role_notification_switches(monkeypatch):

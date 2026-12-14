@@ -196,33 +196,52 @@
 
                     <hr>
 
-                    <div class="mb-4">
+                    <div class="mb-4" id="change-password">
                         <h5 class="text-muted">Zmiana hasła</h5>
+                        {% if session.get('must_change_password') %}
+                            <div class="alert alert-warning" role="alert">
+                                Administrator ustawił lub zresetował Twoje hasło. Zmień je przed dalszym korzystaniem z aplikacji.
+                            </div>
+                        {% endif %}
                         {% if user.google_id or user.microsoft_id or user.authentik_id %}
                             <div class="alert alert-info">
                                 <i class="bi bi-info-circle"></i>
-                                Masz powiązane konto OAuth. Możesz ustawić hasło, aby móc logować się również hasłem.
+                                {% if user.has_password_provider %}
+                                    Konto OAuth i logowanie hasłem są dostępne. Możesz logować się dowolną z tych metod.
+                                {% else %}
+                                    Konto jest powiązane z dostawcą logowania. Ustaw hasło, aby móc logować się również adresem e-mail i hasłem.
+                                {% endif %}
                             </div>
                         {% endif %}
                         <form method="POST" action="{{ url_for('oauth.change_password') }}">
                             <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
 
-                            <div class="mb-3">
-                                <label for="current_password" class="form-label">Obecne hasło</label>
-                                <input type="password" class="form-control" id="current_password"
-                                       name="current_password" required>
-                            </div>
+                            {% if session.get('must_change_password') %}
+                                <p>Hasło zostało ustawione przez administratora. Nie musisz podawać obecnego hasła.</p>
+                            {% elif user.has_password_provider %}
+                                <div class="mb-3">
+                                    <label for="current_password" class="form-label">Obecne hasło</label>
+                                    <input type="password" class="form-control" id="current_password"
+                                           name="current_password" required autocomplete="current-password">
+                                </div>
+                            {% else %}
+                                <p>Nie masz jeszcze ustawionego hasła. Nie musisz podawać obecnego hasła.</p>
+                            {% endif %}
 
                             <div class="mb-3">
-                                <label for="new_password" class="form-label">Nowe hasło (min. 6 znaków)</label>
+                                <label for="new_password" class="form-label">Nowe hasło (min. 10 znaków)</label>
                                 <input type="password" class="form-control" id="new_password" name="new_password"
-                                       required minlength="6">
+                                       required minlength="10" maxlength="128" autocomplete="new-password">
                             </div>
 
                             <div class="mb-3">
                                 <label for="confirm_password" class="form-label">Potwierdź nowe hasło</label>
                                 <input type="password" class="form-control" id="confirm_password"
-                                       name="confirm_password" required minlength="6">
+                                       name="confirm_password" required minlength="10" maxlength="128"
+                                       autocomplete="new-password">
+                            </div>
+                            <div class="form-text mb-3">
+                                Użyj długiego, unikalnego hasła lub hasła-frazy. Nie wymagamy konkretnego zestawu znaków.
                             </div>
 
                             <button type="submit" class="btn btn-primary">

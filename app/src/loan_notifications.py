@@ -4,10 +4,25 @@ from flask import current_app, url_for
 
 from .db_firestore import add_notification, get_config
 from .db_users import get_all_users, get_user_by_uid
-from .email_utils import email_button, email_details_table, render_branded_email, send_email as _send_email
+from .email_utils import (
+    email_button, email_details_table, email_image, render_branded_email,
+    send_email as _send_email,
+)
+from .gcs_utils import list_equipment_photos, refresh_urls
 
 
 DEFAULT_ROLE_SETTINGS = {'admin': True, 'quartermaster': False}
+
+
+def _item_thumbnail_url(item):
+    photos = item.get('zdjecia')
+    if photos is None:
+        photos = list_equipment_photos(item.get('id') or item.get('item_id') or '')
+    elif isinstance(photos, str):
+        photos = [photos]
+    else:
+        photos = refresh_urls(photos)
+    return next((url for url in photos if url), None)
 
 
 def _role_settings():
@@ -76,7 +91,8 @@ def notify_new_loan_request(request_data, item):
     html_body = render_branded_email(
         'Nowa prośba o wypożyczenie',
         (
-            f'<p><strong>{html.escape(requester_name)}</strong> prosi o wypożyczenie sprzętu:</p>'
+            email_image(_item_thumbnail_url(item), item_label)
+            + f'<p><strong>{html.escape(requester_name)}</strong> prosi o wypożyczenie sprzętu:</p>'
             + email_details_table([
                 ('Sprzęt', f'{item_label} ({request_data.get("item_id")})'),
                 ('Osoba wypożyczająca', request_data.get('przez_kogo') or 'Nie podano'),
@@ -149,7 +165,8 @@ def notify_loan_request_decision(request_data, item):
     html_body = render_branded_email(
         f'Prośba o wypożyczenie została {verdict}',
         (
-            '<p>Twoja prośba została rozpatrzona. Oto szczegóły decyzji:</p>'
+            email_image(_item_thumbnail_url(item), item_label)
+            + '<p>Twoja prośba została rozpatrzona. Oto szczegóły decyzji:</p>'
             + email_details_table([
                 ('Werdykt', verdict.capitalize()),
                 ('Sprzęt', f'{item_label} ({request_data.get("item_id")})'),

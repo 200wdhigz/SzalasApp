@@ -1395,6 +1395,45 @@ def mark_loan_returned(loan_id):
 
     return return_loan(transaction)
 
+
+def cancel_scheduled_loan(loan_id, cancelled_by):
+    """Transakcyjnie anuluje aktywne wypożyczenie, które jeszcze się nie rozpoczęło."""
+    db = get_firestore_client()
+    loan_ref = db.collection(COLLECTION_WYPOZYCZENIA).document(str(loan_id))
+    cancelled_at = _warsaw_now()
+    transaction = db.transaction()
+
+    @firestore.transactional
+    def cancel_loan(tx):
+        loan_snapshot = next(iter(tx.get(loan_ref)))
+        if not loan_snapshot.exists:
+            return False
+
+        loan_data = loan_snapshot.to_dict() or {}
+        if loan_data.get('status') != 'active' or not is_loan_scheduled(loan_data):
+            return False
+
+        item_ref = None
+        item_data = None
+        item_id = str(loan_data.get('item_id') or '').strip()
+        if item_id:
+            item_ref = db.collection(COLLECTION_SPRZET).document(item_id)
+            item_snapshot = next(iter(tx.get(item_ref)))
+            if item_snapshot.exists:
+                item_data = item_snapshot.to_dict() or {}
+
+        tx.update(loan_ref, {
+            'status': 'cancelled',
+            'cancelled_at': cancelled_at,
+            'cancelled_by': str(cancelled_by),
+        })
+        if item_ref is not None and item_data is not None:
+            tx.set(item_ref, {'_loan_sync': _next_loan_sync(item_data)}, merge=True)
+        return True
+
+    return cancel_loan(transaction)
+
+
 def get_config():
     from . import get_firestore_client
     db = get_firestore_client()
